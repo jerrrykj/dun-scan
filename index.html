@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Dun Scan">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Dun Scan · Scan và công cụ PDF miễn phí, không giới hạn</title>
+  <meta name="description" content="Dun Scan: scan tài liệu bằng điện thoại, OCR tiếng Việt và tiếng Hàn, mở file HWP, Word, Excel, PowerPoint sang PDF, sửa, ký, nén PDF. Miễn phí, không giới hạn, file xử lý ngay trên máy bạn.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+  <meta name="theme-color" content="#F4F6F8">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css?v=7">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#" class="brand" aria-label="Dun Scan, về trang chủ"><span class="logo">D</span><span class="brand-name">Dun Scan</span></a>
+    <nav class="topnav" id="topnav" aria-label="Nhóm công cụ"></nav>
+    <span class="topbar-right">
+      <span class="badge" title="Mọi file được xử lý ngay trên máy bạn"><span class="ico-slot" data-ico="lock"></span><span class="badge-long">File không rời khỏi máy</span><span class="badge-short">Riêng tư</span></span>
+      <button type="button" id="installBtn" class="btn small" hidden><span class="ico-slot" data-ico="phone"></span>Cài app</button>
+    </span>
+  </header>
+
+  <main class="page-grid">
+    <div class="page-main">
+    <!-- TRANG CHỦ -->
+    <section id="home">
+      <div class="home-main">
+          <section class="scan-hero" aria-labelledby="heroTitle">
+            <div class="scan-hero-text">
+              <h1 id="heroTitle">Scan tài liệu.<br><span class="laser-text">Không giới hạn.</span></h1>
+              <p>Chụp bằng điện thoại hoặc chọn ảnh có sẵn. Tự cắt viền, nắn thẳng, báo trang mờ để chụp lại. Xuất PDF, Word, Excel, ảnh.</p>
+              <div class="hero-cta">
+                <button type="button" class="btn primary big" data-open-camera><span class="ico-slot" data-ico="camera"></span>Mở camera</button>
+                <a class="btn big" href="#scan"><span class="ico-slot" data-ico="image"></span>Chọn ảnh</a>
+              </div>
+              <dl class="facts">
+                <div><dt class="num">0 đ</dt><dd>mãi mãi</dd></div>
+                <div><dt class="num">∞</dt><dd>trang, lượt, dung lượng</dd></div>
+                <div><dt>HWP 한글</dt><dd>mở được</dd></div>
+              </dl>
+            </div>
+            <div class="specimen" aria-hidden="true">
+              <div class="specimen-paper"><i class="t"></i><i></i><i></i><i class="s"></i><i></i><i></i><i class="m"></i><i></i><i></i><i class="s"></i><i></i><i class="m"></i></div>
+              <span class="bracket b1"></span><span class="bracket b2"></span><span class="bracket b3"></span><span class="bracket b4"></span>
+              <div class="beam"></div>
+              <div class="specimen-read num"><span>TRANG 03 / 05</span><span>NÉT OK · SÁNG OK</span></div>
+            </div>
+          </section>
+
+          <section class="tools" aria-labelledby="toolsTitle">
+            <div class="tools-head"><h2 id="toolsTitle">Tất cả công cụ</h2><span class="num muted" id="toolCount"></span></div>
+            <div class="tabs" id="toolTabs" role="tablist" aria-label="Lọc theo nhóm"></div>
+            <div id="toolGrid" class="tool-grid"></div>
+          </section>
+      </div>
+    </section>
+
+    <div class="home-dock" id="homeDock" aria-hidden="true">
+      <button type="button" class="btn primary" data-open-camera tabindex="-1"><span class="ico-slot" data-ico="camera"></span>Mở camera</button>
+      <a class="btn" href="#scan" tabindex="-1"><span class="ico-slot" data-ico="image"></span>Chọn ảnh</a>
+    </div>
+
+    <!-- TRANG CÔNG CỤ -->
+    <section id="tool" hidden>
+      <a href="#" class="back"><span class="ico-slot" data-ico="back"></span>Tất cả công cụ</a>
+      <div class="tool-head">
+        <h2 id="toolName"></h2>
+        <span id="toolIcon" class="fmt num"></span>
+        <p id="toolDesc"></p>
+      </div>
+
+      <div class="panel">
+        <label id="drop" class="drop">
+          <input id="fileInput" type="file" hidden>
+          <span class="bracket b1"></span><span class="bracket b2"></span><span class="bracket b3"></span><span class="bracket b4"></span>
+          <div class="drop-inner">
+            <span class="drop-icon ico-slot" data-ico="upload"></span>
+            <b>Kéo thả file vào đây</b>
+            <span>hoặc bấm để chọn file · <em id="acceptHint" class="num"></em></span>
+          </div>
+        </label>
+        <div id="extraTop"></div>
+        <ul id="fileList" class="files"></ul>
+        <div id="options" class="options"></div>
+        <div class="actions">
+          <button id="runBtn" class="btn primary" disabled>Bắt đầu</button>
+          <button id="resetBtn" class="btn ghost">Làm lại</button>
+        </div>
+        <div id="progressWrap" class="progress" hidden>
+          <div class="progress-row"><span id="progressText"></span><span id="progressPct" class="num">0%</span></div>
+          <div class="bar"><div id="progressBar"></div></div>
+        </div>
+        <div id="error" class="error" hidden></div>
+        <div id="results" class="results" hidden></div>
+      </div>
+    </section>
+    </div>
+
+    <aside class="receipt" id="receipt" aria-labelledby="receiptTitle">
+      <div class="receipt-head"><h2 id="receiptTitle">Hóa đơn xuất file</h2><span class="num muted" id="receiptDate"></span></div>
+      <div id="receiptBody"></div>
+      <p class="receipt-foot">Mọi file xử lý ngay trên máy bạn. Không tài khoản, không giới hạn, dùng được cả khi mất mạng.</p>
+    </aside>
+  </main>
+
+  <footer>Dun Scan · Miễn phí, không giới hạn · Chạy trên pdf-lib, pdf.js, Tesseract.js, qpdf và các thư viện mã nguồn mở khác</footer>
+
+  <!-- Thư viện mã nguồn mở -->
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script>
+    /* Tùy chọn: điền Client ID của Google (xem README) để bấm "Google Docs/Sheets" là mở thẳng, không cần tải lên tay. */
+    window.DUN_CONFIG = { googleClientId: '' };
+  </script>
+  <script src="icons.js?v=7"></script>
+  <script src="app.js?v=7"></script>
+  <script src="extra.js?v=7"></script>
+  <script src="scan.js?v=7"></script>
+  <script src="camera.js?v=7"></script>
+</body>
+</html>
