@@ -545,7 +545,75 @@ function scanProcess(pg, mode, maxSide) {
   if (c === pg.base) { const k = document.createElement('canvas'); k.width = c.width; k.height = c.height; k.getContext('2d').drawImage(c, 0, 0); c = k; }
   if (!isFull(pg.quad)) c = trimEdge(c, 0.003);
   c = rotateCanvas(c, pg.rot);
-  return enhanceScan(c, mode || 'color');
+  c = enhanceScan(c, mode || 'color');
+  if (!isFull(pg.quad)) cleanBorder(c, mode || 'color');
+  return c;
+}
+/* Dọn viền đen: vùng tối (mặt bàn, bóng mép giấy) dính liền với mép trang, trong dải ngoài cùng ~4%, được tô màu giấy.
+   Chữ, con dấu, dải màu in sẵn không dính vào vùng tối ở mép nên được giữ nguyên. */
+function cleanBorder(c, mode) {
+  const w = c.width, h = c.height; if (w < 40 || h < 40) return c;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const im = g.getImageData(0, 0, w, h), d = im.data, n = w * h;
+  const bx = Math.max(3, Math.round(w * 0.04)), by = Math.max(3, Math.round(h * 0.04));
+  // độ sáng của giấy: trung vị vùng giữa trang
+  const hist = new Uint32Array(256); let cnt = 0;
+  for (let y = Math.round(h * 0.2); y < h * 0.8; y += 4) for (let x = Math.round(w * 0.2); x < w * 0.8; x += 4) {
+    const i = (y * w + x) * 4; hist[(d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8]++; cnt++;
+  }
+  let acc = 0, P = 255; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > cnt * 0.3) { P = v; break; } }
+  const T = Math.max(60, P * 0.74);
+  const dark = new Uint8Array(n);
+  const inBand = (x, y) => x < bx || x >= w - bx || y < by || y >= h - by;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!inBand(x, y)) { x = w - bx - 1; continue; }
+    const p = y * w + x, i = p * 4, r = d[i], gg = d[i + 1], b = d[i + 2];
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), L = (r * 77 + gg * 150 + b * 29) >> 8;
+    if (L < T && (mx - mn) < Math.max(40, mx * 0.35)) dark[p] = 1;
+  }
+  // loang từ mép vào
+  const mark = new Uint8Array(n), q = new Int32Array(n); let qh = 0, qt = 0;
+  const seed = p => { if (dark[p] && !mark[p]) { mark[p] = 1; q[qt++] = p; } };
+  for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
+  // dải sát mép (2,5%): điểm tối nào cũng là viền, kể cả khi có khe sáng ngăn với mép ảnh
+  const ax = Math.round(w * 0.025), ay = Math.round(h * 0.025);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!(x < ax || x >= w - ax || y < ay || y >= h - ay)) { x = w - ax - 1; continue; }
+    seed(y * w + x);
+  }
+  while (qh < qt) {
+    const p = q[qh++], x = p % w, y = (p - x) / w;
+    if (x > 0 && inBand(x - 1, y)) seed(p - 1);
+    if (x < w - 1 && inBand(x + 1, y)) seed(p + 1);
+    if (y > 0 && inBand(x, y - 1)) seed(p - w);
+    if (y < h - 1 && inBand(x, y + 1)) seed(p + w);
+  }
+  if (!qt) return c;
+  // màu tô: trắng cho các bộ lọc scan, màu giấy thật cho "Ảnh gốc"
+  let fr = 255, fg = 255, fb = 255;
+  if (mode === 'color') {
+    let sr = 0, sg = 0, sb = 0, k = 0;
+    for (let y = by; y < h - by; y += 7) for (const x of [bx + 2, w - bx - 3]) { const i = (y * w + x) * 4; if (!dark[y * w + x]) { sr += d[i]; sg += d[i + 1]; sb += d[i + 2]; k++; } }
+    if (k) { fr = sr / k; fg = sg / k; fb = sb / k; }
+  }
+  const pad = Math.max(2, Math.round(Math.min(w, h) * 0.002));
+  const paint = p => { const i = p * 4; d[i] = fr; d[i + 1] = fg; d[i + 2] = fb; };
+  // mỗi hàng/cột: tô từ mép tới điểm tối xa nhất (lấp cả các khe sáng xen giữa vệt đen), cộng thêm vài px viền mờ
+  for (let y = 0; y < h; y++) {
+    let a = -1; for (let x = 0; x < bx; x++) if (mark[y * w + x]) a = x;
+    if (a >= 0) for (let x = 0; x <= Math.min(bx, a + pad); x++) paint(y * w + x);
+    let b = w; for (let x = w - 1; x >= w - bx; x--) if (mark[y * w + x]) b = x;
+    if (b < w) for (let x = Math.max(w - bx - 1, b - pad); x < w; x++) paint(y * w + x);
+  }
+  for (let x = 0; x < w; x++) {
+    let a = -1; for (let y = 0; y < by; y++) if (mark[y * w + x]) a = y;
+    if (a >= 0) for (let y = 0; y <= Math.min(by, a + pad); y++) paint(y * w + x);
+    let b = h; for (let y = h - 1; y >= h - by; y--) if (mark[y * w + x]) b = y;
+    if (b < h) for (let y = Math.max(h - by - 1, b - pad); y < h; y++) paint(y * w + x);
+  }
+  g.putImageData(im, 0, 0);
+  return c;
 }
 /* cắt bỏ một dải rất mỏng ở mép để không còn sót viền bàn */
 function trimEdge(c, f) {

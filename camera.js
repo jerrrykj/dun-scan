@@ -134,7 +134,9 @@ function openScanner(ctx, { replace } = {}) {
     const rep = scanIssues(base, quad);
     pending = { base, quad, issues: rep.issues };
     busy = false;
-    if (!rep.issues.length && !prefs.alwaysReview && auto) return accept();
+    // ảnh tốt: lưu luôn và chụp tiếp; chỉ dừng lại khi ảnh có thể bị hư
+    if (!rep.issues.length) return accept();
+    navigator.vibrate?.([60, 80, 60]);
     showReview();
   }
 
