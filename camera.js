@@ -26,7 +26,7 @@ function openScanner(ctx, { replace } = {}) {
       <div class="sc-shutter-flash"></div>
     </div>
     <div class="sc-bottom">
-      <div class="sc-left"><button type="button" class="sc-tray" data-a="done" title="Xem các trang đã chụp"><span class="sc-tray-img"></span><b class="sc-count"></b></button>
+      <div class="sc-left"><button type="button" class="sc-tray" data-a="view" title="Xem các trang đã chụp" aria-label="Xem các trang đã chụp"><span class="sc-tray-img"></span><b class="sc-count"></b></button>
         <button type="button" class="sc-gallery" data-a="gallery" title="Chọn ảnh đã chụp trước">${ICON('image')}<small>Thư viện</small></button>
         <input type="file" accept="image/*,.heic,.heif" ${replace ? '' : 'multiple'} hidden></div>
       <button type="button" class="sc-shot" data-a="shot" title="Chụp" aria-label="Chụp"><span></span></button>
@@ -190,6 +190,7 @@ function openScanner(ctx, { replace } = {}) {
   el.addEventListener('click', e => {
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'close' || a === 'done') close();
+    if (a === 'view' && ctx.state.pages.length) openPageViewer(ctx, ctx.state.pages.length - 1);
     if (a === 'shot') shoot();
     if (a === 'gallery') $('.sc-left input', el).click();
     if (a === 'flash') toggleFlash();

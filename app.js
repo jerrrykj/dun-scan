@@ -1231,6 +1231,19 @@ function showResults(items) {
     head.innerHTML = `${ICON('check')}<span>Xong. ${files.length} file sẵn sàng, xử lý ngay trên máy bạn.</span>`;
     box.appendChild(head);
   }
+  // Lưu thẳng vào thư viện Ảnh (iPhone/Android): mở bảng chia sẻ với tất cả ảnh
+  const photos = window.DUN_PHOTOS?.length ? window.DUN_PHOTOS
+    : files.filter(it => /\.(jpe?g|png)$/i.test(it.name)).map(it => new File([it.blob], it.name, { type: it.blob.type || 'image/jpeg' }));
+  window.DUN_PHOTOS = null;
+  if (photos.length && navigator.canShare?.({ files: photos })) {
+    const pb = document.createElement('button'); pb.type = 'button'; pb.className = 'btn primary big photosbtn';
+    pb.innerHTML = `${ICON('image')}<span>Lưu vào thư viện Ảnh <small>${photos.length} ảnh</small></span>`;
+    pb.onclick = async () => {
+      try { await navigator.share({ files: photos }); pb.innerHTML = `${ICON('check')}<span>Đã mở bảng lưu ảnh <small>chọn "Lưu hình ảnh"</small></span>`; }
+      catch (e) { if (e.name !== 'AbortError') pb.innerHTML = `${ICON('alert')}<span>Không mở được. Hãy dùng nút Tải về</span>`; }
+    };
+    box.appendChild(pb);
+  }
   for (const it of items) {
     const row = document.createElement('div');
     if (!it.blob) { row.className = 'note'; row.textContent = it.note; box.appendChild(row); continue; }
