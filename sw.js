@@ -1,6 +1,6 @@
 /* Dun Scan · lưu sẵn trang và thư viện để mở nhanh, dùng được cả khi mất mạng */
-const CACHE = 'dunscan-v14';
-const SHELL = ['./', 'index.html', 'style.css?v=14', 'icons.js?v=14', 'i18n.js?v=14', 'app.js?v=14', 'extra.js?v=14', 'scan.js?v=14', 'camera.js?v=14', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'dunscan-v16';
+const SHELL = ['./', 'index.html', 'style.css?v=16', 'icons.js?v=16', 'i18n.js?v=16', 'app.js?v=16', 'extra.js?v=16', 'scan.js?v=16', 'camera.js?v=16', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));

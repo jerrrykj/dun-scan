@@ -596,6 +596,52 @@ function scanRefresh(ctx) {
   $('#scanGrid').hidden = !pages.length;
   $('#scanSaveBar') && ($('#scanSaveBar').hidden = !pages.length);
   ctx.setReady(pages.length > 0);
+  scanFilterPreviews(ctx); scanFmtBadge();
+  const sv = $('[data-tb=save]'); if (sv) sv.disabled = !pages.length;
+}
+
+/* ---------- Thanh công cụ đáy: Lọc · Xoay · Định dạng · Tùy chọn · Lưu ---------- */
+function scanDock(ctx) {
+  const dock = $('#scDock'), sheet = $('#scSheet');
+  const open = name => {
+    const cur = sheet.dataset.open;
+    const next = cur === name ? '' : name;
+    sheet.dataset.open = next; sheet.hidden = !next;
+    $$('.sc-pane', sheet).forEach(p => { p.hidden = p.dataset.pane !== next; });
+    $$('.tb[aria-expanded]', dock).forEach(b => b.setAttribute('aria-expanded', b.dataset.tb === next));
+    if (next === 'filter') scanFilterPreviews(ctx);
+  };
+  dock.addEventListener('click', e => {
+    const b = e.target.closest('[data-tb]'); if (!b) return;
+    const a = b.dataset.tb;
+    if (a === 'filter' || a === 'fmt' || a === 'more') open(a);
+    if (a === 'rotate') { if (!ctx.state.pages.length) return; ctx.state.pages.forEach(p => { p.rot = (p.rot + 90) % 360; scanThumb(p, ctx); }); ctx.state.prevKey = null; scanFilterPreviews(ctx); }
+    if (a === 'save') { open(''); $('#runBtn').click(); }
+    if (a === 'reset') { open(''); $('#resetBtn').click(); }
+  });
+  $$('.fmt-tile input', dock).forEach(i => i.addEventListener('change', scanFmtBadge));
+  $$('input[name=filter]', dock).forEach(i => i.addEventListener('change', () => { const n = i.closest('.flt').querySelector('.flt-name').textContent; $('[data-tb=filter] span', dock).textContent = n; }));
+  const cur = $('input[name=filter]:checked', dock); if (cur) $('[data-tb=filter] span', dock).textContent = cur.closest('.flt').querySelector('.flt-name').textContent;
+  scanFmtBadge();
+}
+function scanFmtBadge() {
+  const box = $('.tb-fmt'); if (!box) return;
+  const on = $$('.fmt-tile input:checked');
+  const first = on[0]?.closest('.fmt-tile').querySelector('.fbadge');
+  box.innerHTML = (first ? first.outerHTML.replace(' lg', ' sm') : FILE_BADGE('pdf', 'sm')) + (on.length > 1 ? `<b class="tb-more">+${on.length - 1}</b>` : '');
+}
+/* ảnh xem trước của từng bộ lọc, lấy trang 1 (chỉ vẽ khi đang mở bảng Lọc) */
+function scanFilterPreviews(ctx) {
+  const row = $('.flt-row'); if (!row) return;
+  if ($('#scSheet')?.dataset.open !== 'filter') { ctx.state.prevKey = null; return; }
+  const pg = ctx.state.pages[0];
+  const key = pg ? [pg.id, pg.rot, JSON.stringify(pg.quad), $('#eraseHands')?.checked].join('|') : 'none';
+  if (ctx.state.prevKey === key) return;
+  ctx.state.prevKey = key;
+  $$('.flt', row).forEach(l => {
+    const box = $('.flt-prev', l); box.innerHTML = '';
+    if (pg) box.appendChild(scanProcess({ base: pg.small, quad: pg.quad, rot: pg.rot }, $('input', l).value, 150));
+  });
 }
 function scanCard(pg, ctx) {
   const el = document.createElement('div');
@@ -853,30 +899,42 @@ TOOLS.unshift({
   accept: 'image/*,.heic,.heif', multiple: true, customList: true, minFiles: 0, runLabel: 'Lưu về máy',
   ui: `<div id="scanInfo" class="note"></div>
     <div id="scanGrid" class="org-grid" hidden></div>
-    <div class="opt"><span class="lbl">Bộ lọc</span><div class="seg seg-filter">
-      <label><input type="radio" name="filter" value="magic" checked> Màu nét <small>(nền trắng, giữ màu)</small></label>
-      <label><input type="radio" name="filter" value="doc"> Tài liệu <small>(xám, chữ đậm)</small></label>
-      <label><input type="radio" name="filter" value="bw"> Đen trắng</label>
-      <label><input type="radio" name="filter" value="gray"> Xám</label>
-      <label><input type="radio" name="filter" value="color"> Ảnh gốc</label></div></div>
-    <div class="opt"><span class="lbl">Xuất ra <small>(chọn bao nhiêu cũng được)</small></span><div class="seg seg-fmt">
-      <label><input type="checkbox" id="fmtPdf" checked> PDF</label>
-      <label><input type="checkbox" id="fmtPdfOcr"> PDF có chữ <small>(OCR, tìm và copy được)</small></label>
-      <label><input type="checkbox" id="fmtJpg"> Ảnh JPG</label>
-      <label><input type="checkbox" id="fmtPng"> Ảnh PNG</label>
-      <label><input type="checkbox" id="fmtDocx"> Word (.docx)</label>
-      <label><input type="checkbox" id="fmtXlsx"> Excel (.xlsx) <small>(bảng, hóa đơn)</small></label>
-      <label><input type="checkbox" id="fmtTxt"> Văn bản (.txt)</label>
-      <label><input type="checkbox" id="fmtZip"> Gộp file .zip</label></div></div>
-    <details class="more-opts"><summary>Tùy chọn khác <small>khổ giấy, chất lượng, tên file</small></summary>
-    <div class="opt"><label><input type="checkbox" id="autoCrop" checked> Tự động cắt viền và nắn thẳng tờ giấy khi thêm ảnh</label></div>
-    <div class="opt"><label><input type="checkbox" id="eraseHands" checked> Tự xóa tay, ngón tay và bóng đổ trên trang</label></div>
-    <div class="row">
-      <div class="opt"><label for="paper">Khổ giấy PDF</label><select id="paper"><option value="a4">A4</option><option value="letter">Letter</option><option value="fit">Đúng kích thước ảnh</option></select></div>
-      <div class="opt"><label for="quality">Chất lượng</label><select id="quality"><option value="high">Cao (300 dpi)</option><option value="mid" selected>Vừa (200 dpi)</option><option value="low">Nhẹ (150 dpi, file nhỏ)</option></select></div>
-      <div class="opt"><label for="lang">Ngôn ngữ (cho OCR, Word, văn bản)</label><select id="lang"><option value="vie+eng">Việt + Anh</option><option value="kor+eng">Hàn + Anh</option><option value="vie+kor+eng">Việt + Hàn + Anh</option><option value="eng">Anh</option><option value="jpn+eng">Nhật + Anh</option><option value="chi_sim+eng">Trung + Anh</option></select></div>
-      <div class="opt"><label for="fname">Tên file</label><input type="text" id="fname" placeholder="DunScan-ngày-giờ"></div>
-    </div></details>`,
+    <div class="sc-dock" id="scDock">
+      <div class="sc-sheet" id="scSheet" hidden>
+        <div class="sc-pane" data-pane="filter" hidden><div class="sc-pane-h">Bộ lọc</div><div class="flt-row" role="radiogroup" aria-label="Bộ lọc">
+          <label class="flt"><input type="radio" name="filter" value="magic" checked><span class="flt-prev"></span><span class="flt-name">Màu nét</span></label>
+          <label class="flt"><input type="radio" name="filter" value="doc"><span class="flt-prev"></span><span class="flt-name">Tài liệu</span></label>
+          <label class="flt"><input type="radio" name="filter" value="bw"><span class="flt-prev"></span><span class="flt-name">Đen trắng</span></label>
+          <label class="flt"><input type="radio" name="filter" value="gray"><span class="flt-prev"></span><span class="flt-name">Xám</span></label>
+          <label class="flt"><input type="radio" name="filter" value="color"><span class="flt-prev"></span><span class="flt-name">Ảnh gốc</span></label></div></div>
+        <div class="sc-pane" data-pane="fmt" hidden><div class="sc-pane-h">Lưu thành <small>(chọn nhiều)</small></div><div class="fmt-grid">
+          <label class="fmt-tile"><input type="checkbox" id="fmtPdf" checked>${FILE_BADGE('pdf', 'lg')}<span>PDF</span></label>
+          <label class="fmt-tile"><input type="checkbox" id="fmtJpg">${FILE_BADGE('jpg', 'lg')}<span>Ảnh JPG</span></label>
+          <label class="fmt-tile"><input type="checkbox" id="fmtDocx">${FILE_BADGE('doc', 'lg')}<span>Word</span></label>
+          <label class="fmt-tile"><input type="checkbox" id="fmtXlsx">${FILE_BADGE('xls', 'lg')}<span>Excel</span></label>
+          <label class="fmt-tile"><input type="checkbox" id="fmtPdfOcr">${FILE_BADGE('ocr', 'lg')}<span>PDF có chữ</span></label>
+          <label class="fmt-tile"><input type="checkbox" id="fmtPng">${FILE_BADGE('png', 'lg')}<span>Ảnh PNG</span></label>
+          <label class="fmt-tile"><input type="checkbox" id="fmtTxt">${FILE_BADGE('txt', 'lg')}<span>Văn bản</span></label>
+          <label class="fmt-tile"><input type="checkbox" id="fmtZip">${FILE_BADGE('zip', 'lg')}<span>Gộp .zip</span></label></div></div>
+        <div class="sc-pane" data-pane="more" hidden><div class="sc-pane-h">Tùy chọn</div>
+          <div class="opt"><label><input type="checkbox" id="autoCrop" checked> Tự động cắt viền và nắn thẳng tờ giấy khi thêm ảnh</label></div>
+          <div class="opt"><label><input type="checkbox" id="eraseHands" checked> Tự xóa tay, ngón tay và bóng đổ trên trang</label></div>
+          <div class="row">
+            <div class="opt"><label for="paper">Khổ giấy PDF</label><select id="paper"><option value="a4">A4</option><option value="letter">Letter</option><option value="fit">Đúng kích thước ảnh</option></select></div>
+            <div class="opt"><label for="quality">Chất lượng</label><select id="quality"><option value="high">Cao (300 dpi)</option><option value="mid" selected>Vừa (200 dpi)</option><option value="low">Nhẹ (150 dpi, file nhỏ)</option></select></div>
+            <div class="opt"><label for="lang">Ngôn ngữ (cho OCR, Word, văn bản)</label><select id="lang"><option value="vie+eng">Việt + Anh</option><option value="kor+eng">Hàn + Anh</option><option value="vie+kor+eng">Việt + Hàn + Anh</option><option value="eng">Anh</option><option value="jpn+eng">Nhật + Anh</option><option value="chi_sim+eng">Trung + Anh</option></select></div>
+            <div class="opt"><label for="fname">Tên file</label><input type="text" id="fname" placeholder="DunScan-ngày-giờ"></div>
+          </div>
+          <button type="button" class="btn small" data-tb="reset">${ICON('trash')}Xóa hết trang, làm lại</button></div>
+      </div>
+      <div class="sc-tools" role="toolbar" aria-label="Công cụ scan">
+        <button type="button" class="tb" data-tb="filter" aria-expanded="false">${ICON('wand')}<span>Lọc</span></button>
+        <button type="button" class="tb" data-tb="rotate">${ICON('rotate')}<span>Xoay</span></button>
+        <button type="button" class="tb" data-tb="fmt" aria-expanded="false"><span class="tb-fmt"></span><span>Định dạng</span></button>
+        <button type="button" class="tb" data-tb="more" aria-expanded="false">${ICON('sliders')}<span>Tùy chọn</span></button>
+        <button type="button" class="tb tb-save" data-tb="save">${ICON('download')}<span>Lưu</span></button>
+      </div>
+    </div>`,
   setup(ctx) {
     ctx.state.pages = []; ctx.state.seen = new WeakSet(); ctx.state.docId = null;
     window.__scanCtx = ctx;
@@ -887,6 +945,8 @@ TOOLS.unshift({
     if (want) { sessionStorage.removeItem('dun-open-doc'); setTimeout(() => libLoadInto(ctx, want), 0); }
     let t;
     $$('input[name=filter], #eraseHands').forEach(r => r.addEventListener('change', () => { clearTimeout(t); t = setTimeout(() => ctx.state.pages.forEach(p => scanThumb(p, ctx)), 50); }));
+    $('#eraseHands').addEventListener('change', () => { ctx.state.prevKey = null; scanFilterPreviews(ctx); });
+    scanDock(ctx);
     scanRefresh(ctx);
   },
   async onFiles(files, ctx) {

@@ -221,6 +221,8 @@
     ['Xóa tài liệu này khỏi Đã lưu? Không khôi phục được.', '이 문서를 저장 목록에서 삭제할까요? 되돌릴 수 없어요.'],
     ['Đang mở trang ⟨x⟩/⟨x⟩…', '페이지 여는 중 ⟨1⟩/⟨2⟩…'],
     ['· chạm vào ảnh để xem to · giữ và kéo để đổi thứ tự', '· 사진을 누르면 크게 보기 · 길게 눌러 끌면 순서 변경'],
+    ['Lọc', '필터'], ['Định dạng', '형식'], ['Tùy chọn', '설정'], ['Lưu thành', '저장 형식'], ['(chọn nhiều)', '(여러 개 선택)'], ['Word', 'Word'], ['Excel', 'Excel'],
+    ['Gộp .zip', '.zip 묶기'], ['Xóa hết trang, làm lại', '모든 페이지 지우고 다시'], ['Công cụ scan', '스캔 도구'],
     ['0 đ', '0원'], ['Dịch & tóm tắt', '번역 & 요약'], ['Kẻ ô', '격자선'], ['Cao (180 dpi)', '높음 (180 dpi)'], ['Trang', '페이지'],
     ['Trang ⟨x⟩/⟨x⟩', '⟨1⟩/⟨2⟩페이지'], ['TRANG ⟨x⟩ / ⟨x⟩', '페이지 ⟨1⟩ / ⟨2⟩'],
     ['Chuyển sang tiếng Việt', 'Chuyển sang tiếng Việt'],

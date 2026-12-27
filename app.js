@@ -1009,7 +1009,7 @@ function renderHome() {
     `<button type="button" role="tab" data-g="${g}" aria-selected="${g === homeTab}">${title.replace(' (AI)', '')}</button>`).join('');
   $('#toolGrid').innerHTML = TOOLS.map(t => `
     <a class="tcell${t.id === 'scan' ? ' lead' : ''}" href="#${t.id}" data-g="${t.group}">
-      <b>${esc(t.name)}</b><span class="tdesc">${esc(t.desc)}</span><span class="tfmt num">${esc(FMT[t.id] || '')}</span>
+      ${TOOL_BADGES(t.id)}<b>${esc(t.name)}</b><span class="tdesc">${esc(t.desc)}</span><span class="tfmt num">${esc(FMT[t.id] || '')}</span>
     </a>`).join('');
   $('#topnav').innerHTML = NAV.map(([g, label, href]) => `<a href="${href || '#'}" data-g="${g}">${label}</a>`).join('');
   $('#toolTabs').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.g); };
@@ -1084,7 +1084,7 @@ function openTool(id) {
   if (!t) { $('#home').hidden = false; $('#tool').hidden = true; document.title = 'Dun Scan · Scan và công cụ PDF miễn phí, không giới hạn'; return; }
   app.tool = t; app.files = []; app.state = {}; app.readyOverride = undefined; app.busy = false;
   $('#home').hidden = true; $('#tool').hidden = false;
-  $('#toolIcon').textContent = FMT[t.id] || ''; $('#toolName').textContent = t.name; $('#toolDesc').textContent = t.desc;
+  $('#toolIcon').textContent = FMT[t.id] || ''; $('#toolFlow') && ($('#toolFlow').innerHTML = TOOL_BADGES(t.id)); $('#tool').dataset.tool = t.id; $('#toolName').textContent = t.name; $('#toolDesc').textContent = t.desc;
   document.title = t.name + ' · Dun Scan';
   $$('#topnav a').forEach(a => { const on = a.dataset.g === (t.id === 'scan' ? 'scan' : t.id === 'edit' ? 'edit' : t.group); a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   $('#homeDock')?.classList.remove('show');
