@@ -465,7 +465,7 @@ function findIntruders(c, tint) {
     let hue;
     if (mx === r) hue = 60 * (((g - b) / (mx - mn)) % 6); else if (mx === g) hue = 60 * ((b - r) / (mx - mn) + 2); else hue = 60 * ((r - g) / (mx - mn) + 4);
     if (hue < 0) hue += 360;
-    if (hue <= 45 || hue >= 352) raw[i] = 1; // da người, gỗ, giấy kraft (không phải đỏ dấu, xanh, vàng ô liu)
+    if (hue <= 38 || hue >= 352) raw[i] = 1; // da người, gỗ, giấy kraft (không phải đỏ dấu, vàng kim/vàng đồng ~45°, xanh, ô liu)
   }
   // đóng lỗ nhỏ (giãn rồi co)
   const morph = (m, grow, r) => {
@@ -486,17 +486,22 @@ function findIntruders(c, tint) {
   let id = 0, any = false;
   for (let s0 = 0; s0 < n; s0++) {
     if (!closed[s0] || lab[s0]) continue;
-    id++; stack.push(s0); lab[s0] = id; const px = []; let border = false, rawc = 0, red = 0;
+    id++; stack.push(s0); lab[s0] = id; const px = []; let border = false, rawc = 0, red = 0, eL = 0, eR = 0, eT = 0, eB = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
     while (stack.length) {
       const i = stack.pop(); px.push(i); const x = i % w, y = (i / w) | 0;
-      if (x <= 1 || y <= 1 || x >= w - 2 || y >= h - 2) border = true;
+      if (x <= 1) eL = 1; if (x >= w - 2) eR = 1; if (y <= 1) eT = 1; if (y >= h - 2) eB = 1;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       if (raw[i]) rawc++;
       if (x > 0 && closed[i - 1] && !lab[i - 1]) { lab[i - 1] = id; stack.push(i - 1); }
       if (x < w - 1 && closed[i + 1] && !lab[i + 1]) { lab[i + 1] = id; stack.push(i + 1); }
       if (y > 0 && closed[i - w] && !lab[i - w]) { lab[i - w] = id; stack.push(i - w); }
       if (y < h - 1 && closed[i + w] && !lab[i + w]) { lab[i + w] = id; stack.push(i + w); }
     }
-    if (border && px.length > n * 0.003 && rawc / px.length > 0.55) { for (const i of px) keep[i] = 1; any = true; }
+    border = eL || eR || eT || eB;
+    // tay/ngón tay chỉ thò vào từ một phía; thứ chạm hai mép đối diện hoặc là dải dài hẹp chạy dọc/ngang trang là hình in sẵn
+    const bw = (x1 - x0 + 1) / w, bh = (y1 - y0 + 1) / h;
+    const band = (eL && eR) || (eT && eB) || (bw > 0.7 && bh < 0.2) || (bh > 0.7 && bw < 0.2);
+    if (border && !band && px.length > n * 0.003 && rawc / px.length > 0.55) { for (const i of px) keep[i] = 1; any = true; }
   }
   if (!any) return null;
   // nới rộng một chút để phủ cả viền tay và bóng sát tay
@@ -576,11 +581,23 @@ function cleanBorder(c, mode) {
   const seed = p => { if (dark[p] && !mark[p]) { mark[p] = 1; q[qt++] = p; } };
   for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
   for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
-  // dải sát mép (2,5%): điểm tối nào cũng là viền, kể cả khi có khe sáng ngăn với mép ảnh
+  // cạnh nào thật sự có viền bàn dính mép (≥25% chiều dài) thì mới dọn thêm dải sát mép 2,5%
+  // (vệt đen cách mép bằng một khe sáng mỏng). Cạnh sạch thì không đụng, để giữ chữ in sát mép.
   const ax = Math.round(w * 0.025), ay = Math.round(h * 0.025);
+  const hasMark = (x0, x1, y0, y1, byRow) => {
+    let k = 0;
+    if (byRow) { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (mark[y * w + x]) { k++; break; } return k / (y1 - y0); }
+    for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) if (mark[y * w + x]) { k++; break; } return k / (x1 - x0);
+  };
+  const side = {
+    l: hasMark(0, Math.max(2, Math.round(w * 0.006)), 0, h, true) > 0.25,
+    r: hasMark(w - Math.max(2, Math.round(w * 0.006)), w, 0, h, true) > 0.25,
+    t: hasMark(0, w, 0, Math.max(2, Math.round(h * 0.006)), false) > 0.25,
+    b: hasMark(0, w, h - Math.max(2, Math.round(h * 0.006)), h, false) > 0.25,
+  };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (!(x < ax || x >= w - ax || y < ay || y >= h - ay)) { x = w - ax - 1; continue; }
-    seed(y * w + x);
+    const z = (side.l && x < ax) || (side.r && x >= w - ax) || (side.t && y < ay) || (side.b && y >= h - ay);
+    if (z) seed(y * w + x);
   }
   while (qh < qt) {
     const p = q[qh++], x = p % w, y = (p - x) / w;
@@ -599,17 +616,22 @@ function cleanBorder(c, mode) {
   }
   const pad = Math.max(2, Math.round(Math.min(w, h) * 0.002));
   const paint = p => { const i = p * 4; d[i] = fr; d[i + 1] = fg; d[i + 2] = fb; };
+  // vùng tối còn kéo dài vào trong trang (dải màu in sẵn, khung) → là nội dung, không tô
+  const isInk = p => { const i = p * 4; return ((d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8) < T; };
+  const inkRun = (p0, step, len) => { let k = 0; for (let j = 0; j < len; j++) if (isInk(p0 + step * j)) k++; return k / len; };
   // mỗi hàng/cột: tô từ mép tới điểm tối xa nhất (lấp cả các khe sáng xen giữa vệt đen), cộng thêm vài px viền mờ
   for (let y = 0; y < h; y++) {
-    let a = -1; for (let x = 0; x < bx; x++) if (mark[y * w + x]) a = x;
+    const rowL = inkRun(y * w + bx, 1, bx) > 0.5, rowR = inkRun(y * w + w - 2 * bx, 1, bx) > 0.5;
+    let a = -1; if (!rowL) for (let x = 0; x < bx; x++) if (mark[y * w + x]) a = x;
     if (a >= 0) for (let x = 0; x <= Math.min(bx, a + pad); x++) paint(y * w + x);
-    let b = w; for (let x = w - 1; x >= w - bx; x--) if (mark[y * w + x]) b = x;
+    let b = w; if (!rowR) for (let x = w - 1; x >= w - bx; x--) if (mark[y * w + x]) b = x;
     if (b < w) for (let x = Math.max(w - bx - 1, b - pad); x < w; x++) paint(y * w + x);
   }
   for (let x = 0; x < w; x++) {
-    let a = -1; for (let y = 0; y < by; y++) if (mark[y * w + x]) a = y;
+    const colT = inkRun(by * w + x, w, by) > 0.5, colB = inkRun((h - 2 * by) * w + x, w, by) > 0.5;
+    let a = -1; if (!colT) for (let y = 0; y < by; y++) if (mark[y * w + x]) a = y;
     if (a >= 0) for (let y = 0; y <= Math.min(by, a + pad); y++) paint(y * w + x);
-    let b = h; for (let y = h - 1; y >= h - by; y--) if (mark[y * w + x]) b = y;
+    let b = h; if (!colB) for (let y = h - 1; y >= h - by; y--) if (mark[y * w + x]) b = y;
     if (b < h) for (let y = Math.max(h - by - 1, b - pad); y < h; y++) paint(y * w + x);
   }
   g.putImageData(im, 0, 0);
