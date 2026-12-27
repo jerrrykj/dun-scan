@@ -592,7 +592,7 @@ function scanRefresh(ctx) {
   const pages = ctx.state.pages;
   $$('.scan-card').forEach(el => { const i = pages.findIndex(p => p.id === el.dataset.id); $('.org-num', el).textContent = i + 1; });
   const bad = pages.filter(p => p.issues?.length).length;
-  $('#scanInfo').innerHTML = pages.length ? `<b>${pages.length} trang</b> · kéo thả để đổi thứ tự · bấm biểu tượng để cắt, chụp lại, xoay` + (bad ? ` · <span class="warn-txt">${bad} trang có thể bị lỗi, nên chụp lại</span>` : '') : '';
+  $('#scanInfo').innerHTML = pages.length ? `<b>${pages.length} trang</b> · chạm vào ảnh để xem to · giữ và kéo để đổi thứ tự` + (bad ? ` · <span class="warn-txt">${bad} trang có thể bị lỗi, nên chụp lại</span>` : '') : '';
   $('#scanGrid').hidden = !pages.length;
   $('#scanSaveBar') && ($('#scanSaveBar').hidden = !pages.length);
   ctx.setReady(pages.length > 0);
@@ -757,6 +757,94 @@ function scanCameraButton(ctx) {
   $('#camOpen').onclick = () => openScanner(ctx);
 }
 
+
+/* ---------- Đã lưu: tài liệu scan giữ lại trong trình duyệt của máy này (IndexedDB) ----------
+   Lưu ảnh gốc + khung cắt + góc xoay, nên mở lại vẫn đổi bộ lọc, cắt lại, xuất định dạng khác được.
+   Không gửi đi đâu. Xóa dữ liệu trình duyệt thì mất. */
+const LIB = {
+  db: null,
+  open() {
+    if (this.db) return this.db;
+    return this.db = new Promise((ok, no) => {
+      const r = indexedDB.open('dunscan', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('docs', { keyPath: 'id' });
+      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+    });
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((ok, no) => { const t = db.transaction('docs', mode), st = t.objectStore('docs'); const r = fn(st); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error); });
+  },
+  list() { return this.tx('readonly', st => st.getAll()).then(a => (a || []).sort((x, y) => y.updated - x.updated)); },
+  get(id) { return this.tx('readonly', st => st.get(id)); },
+  put(doc) { return this.tx('readwrite', st => st.put(doc)); },
+  del(id) { return this.tx('readwrite', st => st.delete(id)); },
+};
+async function libSave(ctx, name, canvases) {
+  try {
+    navigator.storage?.persist?.();
+    const st = ctx.state, id = st.docId || 'd' + Date.now().toString(36);
+    const pages = [];
+    for (const pg of st.pages) pages.push({ img: await canvasToBlob(scaleCanvas(pg.base, 3000), 'image/jpeg', 0.9), quad: pg.quad, rot: pg.rot });
+    const thumb = await canvasToBlob(scaleCanvas(canvases[0], 360), 'image/jpeg', 0.8);
+    const old = st.docId ? await LIB.get(st.docId) : null;
+    await LIB.put({ id, name, pages, thumb, filter: ctx.opt('filter'), created: old?.created || Date.now(), updated: Date.now() });
+    st.docId = id;
+    libRender();
+  } catch (e) { console.warn('Không lưu được vào Đã lưu:', e); }
+}
+async function libLoadInto(ctx, id) {
+  const doc = await LIB.get(id); if (!doc) return;
+  const st = ctx.state;
+  st.pages.forEach(p => p.el?.remove()); st.pages = []; st.docId = id;
+  const fr = document.querySelector(`input[name=filter][value="${doc.filter}"]`); if (fr) fr.checked = true;
+  if ($('#fname')) $('#fname').value = doc.name;
+  for (const [i, p] of doc.pages.entries()) {
+    ctx.progress((i + 0.5) / doc.pages.length, `Đang mở trang ${i + 1}/${doc.pages.length}…`);
+    const base = imageToCanvas(await loadImage(p.img), 4000);
+    const pg = scanAddPage(ctx, base, p.quad, { issues: [] });
+    if (p.rot) { pg.rot = p.rot; scanThumb(pg, ctx); }
+    await sleep(0);
+  }
+  ctx.progress(1, '');
+  $('#scanGrid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function libWhen(t) {
+  const d = new Date(t), z = x => String(x).padStart(2, '0');
+  return `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+/* vẽ danh sách Đã lưu ở trang chủ và trang Scan */
+async function libRender() {
+  let docs = [];
+  try { docs = await LIB.list(); } catch { return; }
+  for (const box of $$('.lib-box')) {
+    const home = box.id === 'homeLib';
+    box.hidden = !docs.length;
+    if (!docs.length) { box.innerHTML = ''; continue; }
+    const shown = home ? docs.slice(0, 8) : docs;
+    box.innerHTML = `<div class="lib-head"><h2>Đã lưu trên máy này</h2><span class="lib-count num">${docs.length}</span></div>
+      <p class="lib-note">Chỉ có trên trình duyệt này, không gửi đi đâu. Mở lại để xem, đổi bộ lọc, xuất định dạng khác.</p>
+      <ul class="lib-list">${shown.map(d => `<li class="lib-item" data-id="${d.id}">
+        <button type="button" class="lib-open" data-a="open" aria-label="Mở ${esc(d.name)}"><span class="lib-thumb"></span>
+          <span class="lib-meta"><b>${esc(d.name)}</b><span class="num">${d.pages.length} trang · ${libWhen(d.updated)}</span></span></button>
+        <button type="button" class="lib-del" data-a="del" title="Xóa khỏi Đã lưu" aria-label="Xóa khỏi Đã lưu">${ICON('trash')}</button></li>`).join('')}</ul>`;
+    shown.forEach(d => { const u = URL.createObjectURL(d.thumb); const im = new Image(); im.src = u; im.alt = ''; $(`[data-id="${d.id}"] .lib-thumb`, box).appendChild(im); });
+  }
+}
+document.addEventListener('click', async e => {
+  const it = e.target.closest('.lib-item'); if (!it) return;
+  const a = e.target.closest('[data-a]')?.dataset.a, id = it.dataset.id;
+  if (a === 'del') {
+    if (!confirm('Xóa tài liệu này khỏi Đã lưu? Không khôi phục được.')) return;
+    await LIB.del(id); libRender(); return;
+  }
+  if (a === 'open') {
+    if (location.hash !== '#scan') { sessionStorage.setItem('dun-open-doc', id); location.hash = '#scan'; return; }
+    const ctx = window.__scanCtx; if (ctx) libLoadInto(ctx, id);
+  }
+});
+document.addEventListener('DOMContentLoaded', () => libRender());
+
 function stamp() { const d = new Date(), z = x => String(x).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`; }
 
 TOOLS.unshift({
@@ -790,8 +878,13 @@ TOOLS.unshift({
       <div class="opt"><label for="fname">Tên file</label><input type="text" id="fname" placeholder="DunScan-ngày-giờ"></div>
     </div></details>`,
   setup(ctx) {
-    ctx.state.pages = []; ctx.state.seen = new WeakSet();
+    ctx.state.pages = []; ctx.state.seen = new WeakSet(); ctx.state.docId = null;
+    window.__scanCtx = ctx;
     scanCameraButton(ctx);
+    const libBox = document.createElement('section'); libBox.className = 'lib-box lib-in-tool'; libBox.hidden = true;
+    $('#options').appendChild(libBox); libRender();
+    const want = sessionStorage.getItem('dun-open-doc');
+    if (want) { sessionStorage.removeItem('dun-open-doc'); setTimeout(() => libLoadInto(ctx, want), 0); }
     let t;
     $$('input[name=filter], #eraseHands').forEach(r => r.addEventListener('change', () => { clearTimeout(t); t = setTimeout(() => ctx.state.pages.forEach(p => scanThumb(p, ctx)), 50); }));
     scanRefresh(ctx);
@@ -824,6 +917,7 @@ TOOLS.unshift({
       await sleep(0);
       canvases.push(scanProcess(pg, ctx.opt('filter'), Q.max));
     }
+    await libSave(ctx, name, canvases);
     const out = [];
     if (want.pdf) { ctx.progress(0.32, 'Đang tạo PDF…'); out.push({ blob: await canvasesToPdf(canvases, { pageSize: paper, quality: Q.q }), name: name + '.pdf' }); }
     if (want.ocr || want.docx || want.xlsx || want.txt) {

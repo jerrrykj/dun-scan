@@ -8,15 +8,15 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Dun Scan">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Dun Scan · Scan và công cụ PDF miễn phí, không giới hạn</title>
   <meta name="description" content="Dun Scan: scan tài liệu bằng điện thoại, OCR tiếng Việt và tiếng Hàn, mở file HWP, Word, Excel, PowerPoint sang PDF, sửa, ký, nén PDF. Miễn phí, không giới hạn, file xử lý ngay trên máy bạn.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
   <meta name="theme-color" content="#F4F6F8">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=13">
-  <script src="i18n.js?v=13"></script>
+  <link rel="stylesheet" href="style.css?v=14">
+  <script src="i18n.js?v=14"></script>
 </head>
 <body>
   <header class="topbar">
@@ -55,6 +55,7 @@
             </div>
           </section>
 
+          <section id="homeLib" class="lib-box" hidden></section>
           <section class="tools" aria-labelledby="toolsTitle">
             <div class="tools-head"><h2 id="toolsTitle">Tất cả công cụ</h2><span class="num muted" id="toolCount"></span></div>
             <div class="tabs" id="toolTabs" role="tablist" aria-label="Lọc theo nhóm"></div>
@@ -120,11 +121,12 @@
   <script>
     /* Tùy chọn: điền Client ID của Google (xem README) để bấm "Google Docs/Sheets" là mở thẳng, không cần tải lên tay. */
     window.DUN_CONFIG = { googleClientId: '' };
+    window.DUN_VERSION = '14';
   </script>
-  <script src="icons.js?v=13"></script>
-  <script src="app.js?v=13"></script>
-  <script src="extra.js?v=13"></script>
-  <script src="scan.js?v=13"></script>
-  <script src="camera.js?v=13"></script>
+  <script src="icons.js?v=14"></script>
+  <script src="app.js?v=14"></script>
+  <script src="extra.js?v=14"></script>
+  <script src="scan.js?v=14"></script>
+  <script src="camera.js?v=14"></script>
 </body>
 </html>

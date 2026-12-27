@@ -646,3 +646,33 @@ html[lang=ko] { --sans: "Noto Sans KR", "Be Vietnam Pro", system-ui, -apple-syst
 html[lang=ko] body { word-break: keep-all; }
 .langbtn { font-weight: 600; }
 .langbtn:lang(ko) { font-family: "Noto Sans KR", var(--sans); }
+
+/* iPhone: không để nội dung chui dưới thanh trạng thái */
+.topbar { padding-top: env(safe-area-inset-top); height: calc(64px + env(safe-area-inset-top)); }
+@media (max-width: 560px) { .topbar { height: calc(56px + env(safe-area-inset-top)); } }
+/* báo có bản mới */
+.update-bar { position: fixed; left: 50%; translate: -50% 0; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 300; display: flex; align-items: center; gap: 12px;
+  background: var(--ink); color: #fff; border-radius: 14px; padding: 10px 10px 10px 16px; box-shadow: 0 10px 30px rgba(20,23,28,.25); font-size: 14.5px; max-width: calc(100vw - 24px); }
+.update-bar button { border: 0; border-radius: 10px; background: #fff; color: var(--ink); font: 600 14px var(--sans); padding: 10px 14px; min-height: 40px; }
+
+/* Đã lưu */
+.lib-box { background: var(--card); border: var(--hair) solid var(--line-2); border-radius: 14px; padding: 20px 22px; }
+.lib-box[hidden] { display: none; }
+.lib-in-tool { border-radius: 12px; padding: 16px; background: var(--tint); }
+.lib-head { display: flex; align-items: baseline; gap: 10px; }
+.lib-head h2 { font-size: 17px; margin: 0; letter-spacing: -.01em; }
+.lib-count { color: var(--muted); font-size: 13px; }
+.lib-note { color: var(--muted); font-size: 13px; margin: 4px 0 12px; }
+.lib-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.lib-item { display: flex; align-items: stretch; border: var(--hair) solid var(--line-2); border-radius: 12px; background: #fff; overflow: hidden; }
+.lib-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.lib-open:hover { background: var(--tint); }
+.lib-thumb { width: 44px; height: 58px; flex: none; border-radius: 6px; overflow: hidden; background: var(--bg); border: var(--hair) solid var(--line); }
+.lib-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lib-meta { min-width: 0; display: grid; gap: 2px; }
+.lib-meta b { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-meta .num { color: var(--muted); font-size: 12px; }
+.lib-del { flex: none; width: 48px; border: 0; border-left: var(--hair) solid var(--line); background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.lib-del:hover { color: var(--laser-ink); background: #FFF5F4; }
+.lib-del .ico { width: 18px; height: 18px; }
+@media (max-width: 560px) { .lib-box { padding: 16px; } .lib-list { grid-template-columns: 1fr; } }

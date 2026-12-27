@@ -215,6 +215,12 @@
     ['Đã tải', '다운로드함:'], ['về máy và mở ⟨x⟩. Trong ⟨x⟩, bấm biểu tượng thư mục', '⟨1⟩을(를) 열었어요. ⟨2⟩에서 폴더 아이콘'], ['(Mở bộ chọn tệp)', '(파일 선택기 열기)'],
     ['Tải lên', '업로드'], ['→ chọn file vừa tải. Muốn đổi hẳn sang định dạng Google:', '→ 방금 받은 파일 선택. Google 형식으로 바꾸려면:'], ['Tệp → Lưu dưới dạng ⟨x⟩', '파일 → ⟨1⟩(으)로 저장'],
     ['lỗi không rõ', '알 수 없는 오류'], ['Mở lại', '다시 열기'],
+    ['Có bản mới của Dun Scan', 'Dun Scan 새 버전이 있어요'], ['Cập nhật', '업데이트'],
+    ['Đã lưu trên máy này', '이 기기에 저장됨'], ['Chỉ có trên trình duyệt này, không gửi đi đâu. Mở lại để xem, đổi bộ lọc, xuất định dạng khác.', '이 브라우저에만 저장되고 어디에도 보내지 않아요. 다시 열어서 보고, 필터를 바꾸고, 다른 형식으로 저장할 수 있어요.'],
+    ['⟨x⟩ trang · ⟨x⟩', '⟨1⟩페이지 · ⟨2⟩'], ['Mở ⟨x⟩', '⟨1⟩ 열기'], ['Xóa khỏi Đã lưu', '저장 목록에서 삭제'],
+    ['Xóa tài liệu này khỏi Đã lưu? Không khôi phục được.', '이 문서를 저장 목록에서 삭제할까요? 되돌릴 수 없어요.'],
+    ['Đang mở trang ⟨x⟩/⟨x⟩…', '페이지 여는 중 ⟨1⟩/⟨2⟩…'],
+    ['· chạm vào ảnh để xem to · giữ và kéo để đổi thứ tự', '· 사진을 누르면 크게 보기 · 길게 눌러 끌면 순서 변경'],
     ['0 đ', '0원'], ['Dịch & tóm tắt', '번역 & 요약'], ['Kẻ ô', '격자선'], ['Cao (180 dpi)', '높음 (180 dpi)'], ['Trang', '페이지'],
     ['Trang ⟨x⟩/⟨x⟩', '⟨1⟩/⟨2⟩페이지'], ['TRANG ⟨x⟩ / ⟨x⟩', '페이지 ⟨1⟩ / ⟨2⟩'],
     ['Chuyển sang tiếng Việt', 'Chuyển sang tiếng Việt'],
@@ -279,6 +285,7 @@
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
     const _alert = window.alert.bind(window); window.alert = m => _alert(tr1(String(m)));
+    const _confirm = window.confirm.bind(window); window.confirm = m => _confirm(tr1(String(m)));
     // mặc định OCR/ngôn ngữ tài liệu: tiếng Hàn
     document.addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
       document.querySelectorAll('select:not([data-ko])').forEach(s => { s.dataset.ko = 1; const o = [...s.options].find(o => o.value === 'kor+eng'); if (o) s.value = 'kor+eng'; });

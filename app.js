@@ -1325,3 +1325,24 @@ function init() {
 }
 window.App = { app, TOOLS, addFiles, openTool };
 window.addEventListener('DOMContentLoaded', init);
+
+/* ---------- Có bản mới: mỗi lần mở lại app (iPhone giữ app chạy ngầm, không tự tải lại) ---------- */
+(function updateCheck() {
+  let shown = false;
+  const check = async () => {
+    if (shown || document.hidden || !window.DUN_VERSION) return;
+    try {
+      const html = await (await fetch('./?check=' + Date.now(), { cache: 'no-store' })).text();
+      const v = (html.match(/DUN_VERSION = '([^']+)'/) || [])[1];
+      if (!v || v === window.DUN_VERSION) return;
+      shown = true;
+      const bar = document.createElement('div'); bar.className = 'update-bar'; bar.setAttribute('role', 'status');
+      bar.innerHTML = '<span>Có bản mới của Dun Scan</span><button type="button">Cập nhật</button>';
+      bar.querySelector('button').onclick = () => location.reload();
+      document.body.appendChild(bar);
+    } catch {}
+  };
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+  setTimeout(check, 4000);
+})();
