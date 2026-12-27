@@ -29,6 +29,9 @@ const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 function warpQuad(src, quad, maxSide = 3300) {
   let W = Math.max(dist(quad[0], quad[1]), dist(quad[3], quad[2]));
   let H = Math.max(dist(quad[0], quad[3]), dist(quad[1], quad[2]));
+  // gần khổ A4 (±7%) thì nắn đúng tỉ lệ A4 cho trang ra vuông vức
+  const A4 = Math.SQRT2, ar = Math.max(W, H) / Math.min(W, H);
+  if (Math.abs(ar / A4 - 1) < 0.07) { if (H >= W) H = W * A4; else W = H * A4; }
   const s = Math.min(1, maxSide / Math.max(W, H));
   W = Math.max(1, Math.round(W * s)); H = Math.max(1, Math.round(H * s));
   const h = homography([[0, 0], [W, 0], [W, H], [0, H]], quad);
@@ -68,8 +71,178 @@ function scaleCanvas(c, maxSide) {
   return o;
 }
 
-/* ---------- Tự nhận viền tờ giấy ---------- */
-function detectDocument(src) {
+/* ---------- Tự nhận viền tờ giấy ----------
+   Cách chính: tìm 4 đường thẳng mạnh (Hough) rồi chọn tổ hợp mà bên trong sáng hơn bên ngoài
+   dọc theo cả 4 cạnh, nên vân gỗ, ghế trắng hay đồ vật sát mép không kéo lệch khung.
+   Không tìm được thì quay về cách cũ (vùng sáng lớn nhất). */
+function detectDocument(src, { refine = true } = {}) {
+  try {
+    const q = detectDocumentLines(src);
+    if (q) return refine ? refineQuad(src, q) : q;
+  } catch {}
+  return detectDocumentBlob(src);
+}
+
+/* Dò lại từng cạnh ở ảnh lớn: tìm chỗ chuyển sáng→tối rõ nhất quanh cạnh rồi khớp lại đường thẳng */
+function refineQuad(src, q) {
+  try {
+    const S = 1400, s = Math.min(1, S / Math.max(src.width, src.height));
+    const w = Math.round(src.width * s), h = Math.round(src.height * s);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.filter = 'blur(1px)'; g.drawImage(src, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data;
+    const L = (x, y) => { x = Math.min(w - 1, Math.max(0, Math.round(x))); y = Math.min(h - 1, Math.max(0, Math.round(y))); const i = (y * w + x) * 4; return d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; };
+    const P = q.map(([x, y]) => [x * w, y * h]);
+    const cx = P.reduce((a, p) => a + p[0], 0) / 4, cy = P.reduce((a, p) => a + p[1], 0) / 4;
+    const R = Math.max(6, Math.round(Math.max(w, h) * 0.012));
+    const fitted = [];
+    for (let k = 0; k < 4; k++) {
+      const a = P[k], b = P[(k + 1) % 4], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      let nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
+      if ((cx - (a[0] + b[0]) / 2) * nx + (cy - (a[1] + b[1]) / 2) * ny < 0) { nx = -nx; ny = -ny; }
+      const pts = [];
+      for (let i = 1; i < 48; i++) {
+        const u = 0.08 + 0.84 * i / 48, x = a[0] + (b[0] - a[0]) * u, y = a[1] + (b[1] - a[1]) * u;
+        let bestT = 0, bestV = 10;
+        for (let t = -R; t <= R; t++) {
+          const px = x + nx * t, py = y + ny * t;
+          const v = L(px + nx * 2.5, py + ny * 2.5) - L(px - nx * 2.5, py - ny * 2.5);
+          if (v > bestV) { bestV = v; bestT = t; }
+        }
+        if (bestV > 10) pts.push([x + nx * bestT, y + ny * bestT]);
+      }
+      if (pts.length < 10) { fitted.push(null); continue; }
+      // khớp đường thẳng tổng bình phương nhỏ nhất (chuẩn hóa), bỏ điểm lệch rồi khớp lại
+      const fit = arr => {
+        const mx = arr.reduce((s1, p) => s1 + p[0], 0) / arr.length, my = arr.reduce((s1, p) => s1 + p[1], 0) / arr.length;
+        let sxx = 0, syy = 0, sxy = 0; for (const [x, y] of arr) { sxx += (x - mx) ** 2; syy += (y - my) ** 2; sxy += (x - mx) * (y - my); }
+        const th = 0.5 * Math.atan2(2 * sxy, sxx - syy); return { mx, my, dx: Math.cos(th), dy: Math.sin(th) };
+      };
+      let ln = fit(pts);
+      const dev = p => Math.abs((p[0] - ln.mx) * -ln.dy + (p[1] - ln.my) * ln.dx);
+      const keep = pts.filter(p => dev(p) < 2.5); if (keep.length >= 8) ln = fit(keep);
+      fitted.push(ln);
+    }
+    const X = (l1, l2) => {
+      const det = l1.dx * l2.dy - l1.dy * l2.dx; if (Math.abs(det) < 1e-6) return null;
+      const t = ((l2.mx - l1.mx) * l2.dy - (l2.my - l1.my) * l2.dx) / det; return [l1.mx + l1.dx * t, l1.my + l1.dy * t];
+    };
+    const out = P.map((p, k) => {
+      const l1 = fitted[(k + 3) % 4], l2 = fitted[k]; // góc k nằm giữa cạnh (k-1) và cạnh k
+      if (!l1 || !l2) return p;
+      const r = X(l1, l2);
+      return r && Math.hypot(r[0] - p[0], r[1] - p[1]) < R * 3 ? r : p;
+    });
+    return out.map(([x, y]) => [Math.min(1, Math.max(0, x / w)), Math.min(1, Math.max(0, y / h))]);
+  } catch { return q; }
+}
+
+function detectDocumentLines(src) {
+  const S = 420, s = S / Math.max(src.width, src.height);
+  const w = Math.max(16, Math.round(src.width * s)), h = Math.max(16, Math.round(src.height * s)), N = w * h;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.filter = 'blur(1.5px)'; g.drawImage(src, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data, gray = new Float32Array(N);
+  for (let i = 0; i < N; i++) gray[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+  const gx = new Float32Array(N), gy = new Float32Array(N), mag = new Float32Array(N);
+  let msum = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    const a = gray[i - w - 1], b = gray[i - w], cc = gray[i - w + 1], dd = gray[i - 1], f = gray[i + 1], gg = gray[i + w - 1], hh = gray[i + w], ii = gray[i + w + 1];
+    const X = (cc + 2 * f + ii) - (a + 2 * dd + gg), Y = (gg + 2 * hh + ii) - (a + 2 * b + cc);
+    gx[i] = X; gy[i] = Y; mag[i] = Math.hypot(X, Y); msum += mag[i];
+  }
+  // ngưỡng cạnh: lấy khoảng 9% điểm mạnh nhất
+  const sorted = Float32Array.from(mag).sort(), thr = Math.max(sorted[Math.floor(N * 0.91)], 24);
+  const NT = 180, diag = Math.ceil(Math.hypot(w, h)), NR = diag * 2 + 1, acc = new Float32Array(NT * NR);
+  const cosT = new Float32Array(NT), sinT = new Float32Array(NT);
+  for (let t = 0; t < NT; t++) { cosT[t] = Math.cos(t * Math.PI / NT); sinT[t] = Math.sin(t * Math.PI / NT); }
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x; if (mag[i] < thr) continue;
+    let phi = Math.round(Math.atan2(gy[i], gx[i]) * 180 / Math.PI); phi = ((phi % 180) + 180) % 180;
+    for (let k = -4; k <= 4; k++) {
+      const t = (phi + k + NT) % NT, r = Math.round(x * cosT[t] + y * sinT[t]) + diag;
+      acc[t * NR + r] += 1;
+    }
+  }
+  // các đỉnh mạnh nhất, khử trùng lặp
+  const peaks = [];
+  for (let t = 0; t < NT; t++) for (let r = 0; r < NR; r++) {
+    const v = acc[t * NR + r]; if (v < Math.min(w, h) * 0.12) continue;
+    let isMax = true;
+    for (let dt = -3; dt <= 3 && isMax; dt++) for (let dr = -4; dr <= 4; dr++) {
+      if (!dt && !dr) continue;
+      const tt = (t + dt + NT) % NT, rr = r + dr * 1; if (rr < 0 || rr >= NR) continue;
+      if (acc[tt * NR + rr] > v) { isMax = false; break; }
+    }
+    if (isMax) peaks.push({ t, r: r - diag, v });
+  }
+  peaks.sort((a, b) => b.v - a.v);
+  const lines = [];
+  for (const p of peaks) {
+    if (lines.some(l => Math.abs(l.r - p.r) < 10 && Math.min(Math.abs(l.t - p.t), NT - Math.abs(l.t - p.t)) < 6)) continue;
+    lines.push(p); if (lines.length >= 40) break;
+  }
+  // đường "ngang" (pháp tuyến gần dọc) và "dọc"
+  const H = lines.filter(l => l.t > 45 && l.t < 135).slice(0, 10), V = lines.filter(l => l.t <= 45 || l.t >= 135).slice(0, 10);
+  if (H.length < 2 || V.length < 2) return null;
+  const inter = (a, b) => {
+    const t1 = a.t * Math.PI / NT, t2 = b.t * Math.PI / NT, det = Math.cos(t1) * Math.sin(t2) - Math.sin(t1) * Math.cos(t2);
+    if (Math.abs(det) < 1e-6) return null;
+    return [(a.r * Math.sin(t2) - b.r * Math.sin(t1)) / det, (b.r * Math.cos(t1) - a.r * Math.cos(t2)) / det];
+  };
+  const at = (x, y) => { x = Math.min(w - 1, Math.max(0, Math.round(x))); y = Math.min(h - 1, Math.max(0, Math.round(y))); return gray[y * w + x]; };
+  // độ "giống mép giấy" của một cạnh: bên trong sáng hơn bên ngoài, gradient mạnh
+  const sideScore = (p, q, cx, cy) => {
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]); if (len < 10) return 0;
+    let nx = -(q[1] - p[1]) / len, ny = (q[0] - p[0]) / len;
+    const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+    if ((cx - mx) * nx + (cy - my) * ny < 0) { nx = -nx; ny = -ny; } // n hướng vào trong
+    const n = Math.max(12, Math.round(len / 4)); let good = 0;
+    for (let k = 1; k < n; k++) {
+      const u = k / n, x = p[0] + (q[0] - p[0]) * u, y = p[1] + (q[1] - p[1]) * u;
+      const ins = at(x + nx * 4, y + ny * 4), out = at(x - nx * 4, y - ny * 4);
+      const xi = Math.round(x), yi = Math.round(y);
+      const onImg = xi > 1 && yi > 1 && xi < w - 2 && yi < h - 2;
+      let gm = 0;
+      if (onImg) for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) gm = Math.max(gm, mag[(yi + oy) * w + xi + ox]);
+      if ((ins - out > 12 && gm > thr * 0.6) || (!onImg && ins > 140)) good++;
+    }
+    return good / (n - 1);
+  };
+  let best = null;
+  for (let a = 0; a < H.length; a++) for (let b = a + 1; b < H.length; b++) {
+    const [top, bot] = H[a].r * Math.sin(H[a].t * Math.PI / NT) < H[b].r * Math.sin(H[b].t * Math.PI / NT) ? [H[a], H[b]] : [H[b], H[a]];
+    for (let e = 0; e < V.length; e++) for (let f = e + 1; f < V.length; f++) {
+      const xe = inter(V[e], H[a]), xf = inter(V[f], H[a]); if (!xe || !xf) continue;
+      const [lft, rgt] = xe[0] < xf[0] ? [V[e], V[f]] : [V[f], V[e]];
+      const q = [inter(lft, top), inter(rgt, top), inter(rgt, bot), inter(lft, bot)];
+      if (q.some(p => !p || p[0] < -w * 0.04 || p[1] < -h * 0.04 || p[0] > w * 1.04 || p[1] > h * 1.04)) continue;
+      const area = Math.abs(polyArea(q)) / N; if (area < 0.15 || area > 0.985) continue;
+      // lồi và góc không quá méo
+      let convex = true, sign = 0;
+      for (let k = 0; k < 4; k++) {
+        const p0 = q[k], p1 = q[(k + 1) % 4], p2 = q[(k + 2) % 4];
+        const cr = (p1[0] - p0[0]) * (p2[1] - p1[1]) - (p1[1] - p0[1]) * (p2[0] - p1[0]);
+        if (sign && Math.sign(cr) !== sign) convex = false; sign = Math.sign(cr);
+        const v1 = [p0[0] - p1[0], p0[1] - p1[1]], v2 = [p2[0] - p1[0], p2[1] - p1[1]];
+        const cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2));
+        if (Math.abs(cos) > 0.5) convex = false; // góc trong khoảng 60°–120°
+      }
+      if (!convex) continue;
+      const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+      const sc = [0, 1, 2, 3].map(k => sideScore(q[k], q[(k + 1) % 4], cx, cy));
+      const minS = Math.min(...sc), avg = sc.reduce((x, y) => x + y) / 4;
+      if (minS < 0.3) continue;
+      const score = avg * (0.6 + 0.4 * minS) * Math.pow(area, 0.35);
+      if (!best || score > best.score) best = { q, score, avg };
+    }
+  }
+  if (!best || best.avg < 0.5) return null;
+  return best.q.map(([x, y]) => [Math.min(1, Math.max(0, x / w)), Math.min(1, Math.max(0, y / h))]);
+}
+
+function detectDocumentBlob(src) {
   const s = 360 / Math.max(src.width, src.height);
   const w = Math.max(8, Math.round(src.width * s)), h = Math.max(8, Math.round(src.height * s));
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -129,49 +302,90 @@ const isFull = q => !q || q.every((p, i) => Math.abs(p[0] - FULL_QUAD()[i][0]) <
 /* ---------- Làm nét kiểu máy scan: xóa bóng, nền trắng, chữ đậm ---------- */
 function enhanceScan(c, mode) {
   if (mode === 'color') return c;
-  const w = c.width, h = c.height, g = c.getContext('2d');
+  const w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true });
   const img = g.getImageData(0, 0, w, h), p = img.data;
   if (mode === 'gray') {
     for (let i = 0; i < p.length; i += 4) { const v = p[i] * 0.299 + p[i + 1] * 0.587 + p[i + 2] * 0.114; p[i] = p[i + 1] = p[i + 2] = v; }
     g.putImageData(img, 0, 0); return c;
   }
-  // ước lượng nền giấy (ánh sáng) bằng ảnh thu nhỏ + lọc max để bỏ chữ
-  const bw = Math.max(8, Math.round(w / 28)), bh = Math.max(8, Math.round(h / 28));
-  const sm = document.createElement('canvas'); sm.width = bw; sm.height = bh;
-  const sg = sm.getContext('2d'); sg.imageSmoothingQuality = 'high'; sg.drawImage(c, 0, 0, bw, bh);
-  let sd = sg.getImageData(0, 0, bw, bh);
-  for (let it = 0; it < 2; it++) {
-    const src = new Uint8ClampedArray(sd.data), dd = sd.data;
-    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) for (let ch = 0; ch < 3; ch++) {
-      let m = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const xx = Math.min(bw - 1, Math.max(0, x + dx)), yy = Math.min(bh - 1, Math.max(0, y + dy));
-        m = Math.max(m, src[(yy * bw + xx) * 4 + ch]);
-      }
-      dd[(y * bw + x) * 4 + ch] = m;
+  const bg = paperLight(c);
+  if (mode === 'magic') {
+    // nền giấy → trắng tinh, chữ đậm lên, giữ màu (con dấu đỏ, dải màu)
+    const lut = new Uint8ClampedArray(512);
+    for (let k = 0; k < 512; k++) {
+      const x = k / 400;                                  // tỉ lệ so với nền (0…1.28)
+      let v = (x - 0.30) / (0.85 - 0.30);                  // điểm đen / điểm trắng
+      v = Math.min(1, Math.max(0, v));
+      v = Math.pow(v, 1.5);                                // kéo nét chữ đậm hơn
+      lut[k] = v * 255;
     }
-  }
-  sg.putImageData(sd, 0, 0);
-  const bgc = document.createElement('canvas'); bgc.width = w; bgc.height = h;
-  const bg2 = bgc.getContext('2d'); bg2.imageSmoothingQuality = 'high'; bg2.filter = 'blur(6px)'; bg2.drawImage(sm, 0, 0, w, h);
-  const bg = bg2.getImageData(0, 0, w, h).data;
-  for (let i = 0; i < p.length; i += 4) {
-    if (mode === 'magic') {
+    for (let i = 0; i < p.length; i += 4) {
       for (let ch = 0; ch < 3; ch++) {
-        let v = p[i + ch] / Math.max(bg[i + ch], 1) * 255;
-        v = (v - 25) * 255 / (235 - 25);
-        p[i + ch] = v;
+        const r = p[i + ch] / Math.max(bg[i + ch], 24);
+        p[i + ch] = lut[Math.min(511, (r * 400) | 0)];
       }
-      continue;
     }
-    const L = p[i] * 0.299 + p[i + 1] * 0.587 + p[i + 2] * 0.114;
+    g.putImageData(img, 0, 0);
+    return sharpenCanvas(c, 0.8);
+  }
+  for (let i = 0; i < p.length; i += 4) {
+    const Lp = p[i] * 0.299 + p[i + 1] * 0.587 + p[i + 2] * 0.114;
     const B = bg[i] * 0.299 + bg[i + 1] * 0.587 + bg[i + 2] * 0.114;
-    let v = L / Math.max(B, 1) * 255;
-    if (mode === 'bw') v = v > 185 ? 255 : 0;
-    else { v = (v - 70) * 255 / (232 - 70); v = 255 * Math.pow(Math.min(Math.max(v, 0), 255) / 255, 1.25); }
+    let v = Lp / Math.max(B, 24) * 255;
+    if (mode === 'bw') v = v > 190 ? 255 : 0;
+    else { v = (v - 80) * 255 / (225 - 80); v = 255 * Math.pow(Math.min(Math.max(v, 0), 255) / 255, 1.5); }
     p[i] = p[i + 1] = p[i + 2] = v;
   }
   g.putImageData(img, 0, 0);
+  return mode === 'bw' ? c : sharpenCanvas(c, 0.6);
+}
+
+/* Ước lượng ánh sáng trên giấy (để xóa bóng).
+   Độ sáng đo cục bộ trên kênh sáng (lọc "max" để xóa chữ, con dấu), còn màu giấy lấy chung cho cả trang,
+   nên con dấu đỏ hay dải màu không làm lệch màu nền xung quanh. Trả về mảng RGBA cùng cỡ ảnh. */
+function paperLight(c) {
+  const w = c.width, h = c.height;
+  const bw = Math.max(12, Math.round(w / 22)), bh = Math.max(12, Math.round(h / 22));
+  const sm = document.createElement('canvas'); sm.width = bw; sm.height = bh;
+  const sg = sm.getContext('2d', { willReadFrequently: true }); sg.imageSmoothingQuality = 'high'; sg.drawImage(c, 0, 0, bw, bh);
+  const sd = sg.getImageData(0, 0, bw, bh), dd = sd.data, n = bw * bh;
+  // màu giấy chung: trung bình các ô sáng nhất
+  const lum = new Float32Array(n);
+  for (let i = 0; i < n; i++) lum[i] = dd[i * 4] * 0.299 + dd[i * 4 + 1] * 0.587 + dd[i * 4 + 2] * 0.114;
+  const cut = Float32Array.from(lum).sort()[Math.floor(n * 0.8)];
+  let tr = 0, tg = 0, tb = 0, tl = 0;
+  for (let i = 0; i < n; i++) if (lum[i] >= cut) { tr += dd[i * 4]; tg += dd[i * 4 + 1]; tb += dd[i * 4 + 2]; tl += lum[i]; }
+  const tint = tl ? [tr / tl, tg / tl, tb / tl] : [1, 1, 1];
+  // độ sáng cục bộ: lọc max nhiều lượt để xóa chữ và con dấu
+  let L = lum;
+  for (let it = 0; it < 4; it++) {
+    const o = new Float32Array(n);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      let m = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = Math.min(bw - 1, Math.max(0, x + dx)), yy = Math.min(bh - 1, Math.max(0, y + dy));
+        if (L[yy * bw + xx] > m) m = L[yy * bw + xx];
+      }
+      o[y * bw + x] = m;
+    }
+    L = o;
+  }
+  for (let i = 0; i < n; i++) { dd[i * 4] = Math.min(255, L[i] * tint[0]); dd[i * 4 + 1] = Math.min(255, L[i] * tint[1]); dd[i * 4 + 2] = Math.min(255, L[i] * tint[2]); dd[i * 4 + 3] = 255; }
+  sg.putImageData(sd, 0, 0);
+  const bgc = document.createElement('canvas'); bgc.width = w; bgc.height = h;
+  const b2 = bgc.getContext('2d', { willReadFrequently: true }); b2.imageSmoothingQuality = 'high';
+  b2.filter = `blur(${Math.max(4, Math.round(Math.max(w, h) / 160))}px)`; b2.drawImage(sm, 0, 0, w, h);
+  return b2.getImageData(0, 0, w, h).data;
+}
+
+/* Làm nét (unsharp mask) */
+function sharpenCanvas(c, amount) {
+  const w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true });
+  const bl = document.createElement('canvas'); bl.width = w; bl.height = h;
+  const bg = bl.getContext('2d', { willReadFrequently: true }); bg.filter = `blur(${Math.max(0.8, Math.max(w, h) / 2600)}px)`; bg.drawImage(c, 0, 0);
+  const a = g.getImageData(0, 0, w, h), b = bg.getImageData(0, 0, w, h).data, p = a.data;
+  for (let i = 0; i < p.length; i += 4) for (let ch = 0; ch < 3; ch++) p[i + ch] = p[i + ch] + (p[i + ch] - b[i + ch]) * amount;
+  g.putImageData(a, 0, 0);
   return c;
 }
 
@@ -194,8 +408,16 @@ function scanProcess(pg, mode, maxSide) {
   if (!isFull(pg.quad)) c = warpQuad(pg.base, pg.quad.map(([x, y]) => [x * pg.base.width, y * pg.base.height]), maxSide);
   else c = scaleCanvas(c, maxSide);
   if (c === pg.base) { const k = document.createElement('canvas'); k.width = c.width; k.height = c.height; k.getContext('2d').drawImage(c, 0, 0); c = k; }
+  if (!isFull(pg.quad)) c = trimEdge(c, 0.006);
   c = rotateCanvas(c, pg.rot);
   return enhanceScan(c, mode || 'color');
+}
+/* cắt bỏ một dải rất mỏng ở mép để không còn sót viền bàn */
+function trimEdge(c, f) {
+  const dx = Math.round(c.width * f), dy = Math.round(c.height * f); if (!dx && !dy) return c;
+  const o = document.createElement('canvas'); o.width = c.width - dx * 2; o.height = c.height - dy * 2;
+  o.getContext('2d').drawImage(c, dx, dy, o.width, o.height, 0, 0, o.width, o.height);
+  return o;
 }
 function scanThumb(pg, ctx) {
   const small = { base: pg.small, quad: pg.quad, rot: pg.rot };
