@@ -640,3 +640,9 @@ body.pv-open { overflow: hidden; }
 
 .photosbtn { width: 100%; justify-content: center; margin: 4px 0 12px; min-height: 52px; }
 .photosbtn small { font-weight: 400; opacity: .75; margin-left: 6px; }
+
+/* Tiếng Hàn */
+html[lang=ko] { --sans: "Noto Sans KR", "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif; }
+html[lang=ko] body { word-break: keep-all; }
+.langbtn { font-weight: 600; }
+.langbtn:lang(ko) { font-family: "Noto Sans KR", var(--sans); }

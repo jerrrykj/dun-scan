@@ -492,16 +492,17 @@ const TOOLS = [
   desc: 'Thêm số trang vào đầu hoặc cuối mỗi trang.', accept: PDF, multiple: true,
   ui: `<div class="row"><div class="opt"><label for="pnPos">Vị trí</label><select id="pnPos">
     <option value="bc">Dưới, giữa</option><option value="br">Dưới, phải</option><option value="bl">Dưới, trái</option><option value="tc">Trên, giữa</option><option value="tr">Trên, phải</option></select></div>
-    <div class="opt"><label for="pnFmt">Kiểu</label><select id="pnFmt"><option value="n">1</option><option value="n/t">1 / 10</option><option value="Trang n">Trang 1</option><option value="Trang n/t">Trang 1 / 10</option><option value="- n -">- 1 -</option></select></div>
+    <div class="opt"><label for="pnFmt">Kiểu</label><select id="pnFmt"><option value="{n}">1</option><option value="{n} / {t}">1 / 10</option><option value="Trang {n}">Trang 1</option><option value="Trang {n} / {t}">Trang 1 / 10</option><option value="{n} 페이지">1 페이지</option><option value="{n} / {t} 페이지">1 / 10 페이지</option><option value="Page {n}">Page 1</option><option value="- {n} -">- 1 -</option></select></div>
     <div class="opt"><label for="pnStart">Bắt đầu từ số</label><input type="number" id="pnStart" value="1" min="0"></div>
     <div class="opt"><label for="pnSize">Cỡ chữ</label><input type="number" id="pnSize" value="11" min="6" max="40"></div></div>`,
   async run(files, ctx) {
     const out = [];
     for (const f of files) {
-      const d = await openPdfLib(f); const font = await d.embedFont(StandardFonts.Helvetica);
+      const d = await openPdfLib(f);
+      const font = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/.test(ctx.opt('pnFmt')) ? await krFont(d) : await d.embedFont(StandardFonts.Helvetica);
       const pages = d.getPages(), size = +ctx.opt('pnSize'), start = +ctx.opt('pnStart'), pos = ctx.opt('pnPos');
       pages.forEach((p, i) => {
-        const t = ctx.opt('pnFmt').replace('n', i + start).replace('t', pages.length + start - 1);
+        const t = ctx.opt('pnFmt').replaceAll('{n}', i + start).replaceAll('{t}', pages.length + start - 1);
         const { width: W, height: H } = p.getSize(), tw = font.widthOfTextAtSize(t, size), m = 28;
         const x = pos[1] === 'c' ? (W - tw) / 2 : pos[1] === 'r' ? W - m - tw : m;
         const y = pos[0] === 'b' ? m - size / 2 : H - m;
