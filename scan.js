@@ -76,11 +76,19 @@ function scaleCanvas(c, maxSide) {
    dọc theo cả 4 cạnh, nên vân gỗ, ghế trắng hay đồ vật sát mép không kéo lệch khung.
    Không tìm được thì quay về cách cũ (vùng sáng lớn nhất). */
 function detectDocument(src, { refine = true } = {}) {
-  try {
-    const q = detectDocumentLines(src);
-    if (q) return refine ? refineQuad(src, q) : q;
-  } catch {}
-  return detectDocumentBlob(src);
+  let q = null;
+  try { q = detectDocumentLines(src); if (q && refine) q = refineQuad(src, q); } catch {}
+  if (!q) q = detectDocumentBlob(src);
+  return q ? padQuad(q, 0.015) : q;
+}
+/* Nới khung ra ngoài một chút: lấy dư nền (bước dọn mép xử lý được) còn hơn cắt hụt vào nội dung sát mép giấy
+   (góc giấy cong, viền khung bảng nằm sát mép tờ). */
+function padQuad(q, f) {
+  const cx = q.reduce((a, p) => a + p[0], 0) / 4, cy = q.reduce((a, p) => a + p[1], 0) / 4;
+  return q.map(([x, y]) => {
+    const dx = x - cx, dy = y - cy, L = Math.hypot(dx, dy) || 1;
+    return [Math.min(1, Math.max(0, x + dx / L * f)), Math.min(1, Math.max(0, y + dy / L * f))];
+  });
 }
 
 /* Dò lại từng cạnh ở ảnh lớn: tìm chỗ chuyển sáng→tối rõ nhất quanh cạnh rồi khớp lại đường thẳng */
@@ -320,22 +328,41 @@ function enhanceScan(c, mode) {
     g.putImageData(img, 0, 0); return c;
   }
   const light = paperLight(c), bg = light.data;
-  sharpenShadowEdges(p, bg, w, h, light.tint);
+  sharpenShadowEdges(p, bg, w, h, light.tint, light.fillPx);
   const erase = scanEraseOn() ? findIntruders(c, light.tint) : null;
   if (mode === 'magic') {
     // nền giấy → trắng tinh, chữ đậm lên, giữ màu (con dấu đỏ, dải màu)
-    const lut = new Uint8ClampedArray(512);
+    const lut = new Uint8ClampedArray(512), lutE = new Uint8ClampedArray(512);
+    for (let k = 0; k < 512; k++) { const x = k / 400; lutE[k] = Math.pow(Math.min(1, Math.max(0, (x - 0.30) / (0.86 - 0.30))), 1.5) * 255; }
     for (let k = 0; k < 512; k++) {
       const x = k / 400;                                  // tỉ lệ so với nền (0…1.28)
-      let v = (x - 0.30) / (0.85 - 0.30);                  // điểm đen / điểm trắng
+      let v = (x - 0.30) / (0.93 - 0.30);                  // điểm đen / điểm trắng (0.93: ô tô xám nhạt vẫn còn xám)
       v = Math.min(1, Math.max(0, v));
       v = Math.pow(v, 1.5);                                // kéo nét chữ đậm hơn
       lut[k] = v * 255;
     }
-    for (let i = 0; i < p.length; i += 4) {
+    // nét mảnh, nhạt (đường kẻ bảng chụp từ xa): làm đậm theo độ chênh với vùng lân cận trước khi chỉnh tông
+    const N = w * h, R = new Float32Array(N), Rb = new Float32Array(N), tmp = new Float32Array(N);
+    for (let j = 0; j < N; j++) { const i = j * 4; R[j] = (p[i] * 0.299 + p[i + 1] * 0.587 + p[i + 2] * 0.114) / Math.max(24, bg[i] * 0.299 + bg[i + 1] * 0.587 + bg[i + 2] * 0.114); }
+    // phép đóng (giãn sáng rồi co lại): xóa nét tối mảnh nhưng giữ nguyên bậc sáng–tối (mép bóng) → chỉ nét mảnh được làm đậm
+    const rb = Math.max(2, Math.round(Math.min(w, h) / 450));
+    const filt = (src, dst, isMax, horiz) => {
+      for (let a0 = 0; a0 < (horiz ? h : w); a0++) for (let b0 = 0; b0 < (horiz ? w : h); b0++) {
+        let m = isMax ? -1e9 : 1e9;
+        for (let k = Math.max(0, b0 - rb); k <= Math.min((horiz ? w : h) - 1, b0 + rb); k++) {
+          const v = src[horiz ? a0 * w + k : k * w + a0]; if (isMax ? v > m : v < m) m = v;
+        }
+        dst[horiz ? a0 * w + b0 : b0 * w + a0] = m;
+      }
+    };
+    filt(R, tmp, true, true); filt(tmp, Rb, true, false); filt(Rb, tmp, false, true); filt(tmp, Rb, false, false);
+    for (let j = 0, i = 0; j < N; j++, i += 4) {
+      const dk = Rb[j] - R[j];                                 // > 0: nét tối mảnh (chữ, đường kẻ)
+      const f = dk > 0.015 ? Math.max(0.2, (R[j] - dk * 1.4) / Math.max(0.05, R[j])) : 1;
+      const LU = light.fillPx[j] === 2 ? lutE : lut;
       for (let ch = 0; ch < 3; ch++) {
-        const r = p[i + ch] / Math.max(bg[i + ch], 24);
-        p[i + ch] = lut[Math.min(511, (r * 400) | 0)];
+        const r = p[i + ch] / Math.max(bg[i + ch], 24) * f;
+        p[i + ch] = LU[Math.min(511, (r * 400) | 0)];
       }
     }
     if (erase) whiteOut(p, erase);
@@ -347,7 +374,7 @@ function enhanceScan(c, mode) {
     const B = bg[i] * 0.299 + bg[i + 1] * 0.587 + bg[i + 2] * 0.114;
     let v = Lp / Math.max(B, 24) * 255;
     if (mode === 'bw') v = v > 190 ? 255 : 0;
-    else { v = (v - 80) * 255 / (225 - 80); v = 255 * Math.pow(Math.min(Math.max(v, 0), 255) / 255, 1.5); }
+    else { v = (v - 80) * 255 / (238 - 80); v = 255 * Math.pow(Math.min(Math.max(v, 0), 255) / 255, 1.5); }
     p[i] = p[i + 1] = p[i + 2] = v;
   }
   if (erase) whiteOut(p, erase);
@@ -357,7 +384,7 @@ function enhanceScan(c, mode) {
 /* Ranh giới bóng gắt: bản đồ ánh sáng theo ô bị nhòe nên sát ranh giới còn vệt xám.
    Lấy độ sáng lớn nhất trong một vùng nhỏ quanh mỗi điểm (chữ mảnh bị bỏ qua); nếu điểm đó là giấy
    không màu, tối hơn hẳn ước lượng nhưng không quá tối (bóng, không phải mảng đen) thì hạ ước lượng xuống theo. */
-function sharpenShadowEdges(p, bg, w, h, tint) {
+function sharpenShadowEdges(p, bg, w, h, tint, keep) {
   const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2), N = hw * hh, L = new Float32Array(N);
   for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) {
     const i = ((y * 2) * w + x * 2) * 4; L[y * hw + x] = p[i] * 0.299 + p[i + 1] * 0.587 + p[i + 2] * 0.114;
@@ -366,6 +393,7 @@ function sharpenShadowEdges(p, bg, w, h, tint) {
   for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) { let m = 0; for (let k = Math.max(0, x - r); k <= Math.min(hw - 1, x + r); k++) if (L[y * hw + k] > m) m = L[y * hw + k]; T[y * hw + x] = m; }
   for (let y = 0; y < hh; y++) for (let x = 0; x < hw; x++) { let m = 0; for (let k = Math.max(0, y - r); k <= Math.min(hh - 1, y + r); k++) if (T[k * hw + x] > m) m = T[k * hw + x]; M[y * hw + x] = m; }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (keep && keep[y * w + x] === 1) continue;
     const i = (y * w + x) * 4, lm = M[(y >> 1) * hw + (x >> 1)];
     const B = bg[i] * 0.299 + bg[i + 1] * 0.587 + bg[i + 2] * 0.114; if (lm >= B * 0.97 || lm < B * 0.42) continue;
     const l = Math.max(1, p[i] * 0.299 + p[i + 1] * 0.587 + p[i + 2] * 0.114);
@@ -412,6 +440,42 @@ function paperLight(c) {
     const dev = Math.abs(CR[i] / l - tint[0]) + Math.abs(CG[i] / l - tint[1]) + Math.abs(CB[i] / l - tint[2]);
     if (CL[i] >= P * 0.3 && dev < 0.13) { ok[i] = 1; L[i] = CL[i]; }
   }
+  // Ô tô xám in sẵn (ô tiêu đề bảng, mảng nền xám): tối hơn giấy xung quanh nhưng chỉ là mảng nhỏ.
+  // Bóng tay/điện thoại thì lớn. Mảng tối nằm trong trang (< 8%, hoặc < 1% nếu chạm mép) → không coi là ánh sáng, giữ nguyên tông xám.
+  const fill = new Uint8Array(n);
+  {
+    const R = 6, E = new Float32Array(n), win = [];
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+      win.length = 0;
+      for (let yy = Math.max(0, y - R); yy <= Math.min(gh - 1, y + R); yy++) for (let xx = Math.max(0, x - R); xx <= Math.min(gw - 1, x + R); xx++) { const k = yy * gw + xx; if (ok[k]) win.push(L[k]); }
+      if (win.length < 8) { E[y * gw + x] = 0; continue; }
+      win.sort((u, v) => u - v); E[y * gw + x] = win[Math.floor(win.length * 0.8)];
+    }
+    const drop = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (ok[i] && E[i] && L[i] < E[i] * 0.955) drop[i] = 1;
+    const seen = new Uint8Array(n), st2 = [], comp = [];
+    for (let i0 = 0; i0 < n; i0++) {
+      if (!drop[i0] || seen[i0]) continue;
+      comp.length = 0; st2.push(i0); seen[i0] = 1; let edge = false;
+      while (st2.length) {
+        const i = st2.pop(); comp.push(i); const x = i % gw, y = (i - x) / gw;
+        if (x === 0 || y === 0 || x === gw - 1 || y === gh - 1) edge = true;
+        for (const k of [x > 0 ? i - 1 : -1, x < gw - 1 ? i + 1 : -1, y > 0 ? i - gw : -1, y < gh - 1 ? i + gw : -1]) if (k >= 0 && drop[k] && !seen[k]) { seen[k] = 1; st2.push(k); }
+      }
+      // bóng thường đổ từ ngoài trang vào (chạm mép); mảng xám nằm gọn bên trong là ô tô in sẵn.
+      // Ô tô xám phải có giấy sáng bao quanh; rìa của một vùng bóng lớn thì một phía là bóng tối hơn → không phải ô xám.
+      if (comp.length >= n * (edge ? 0.01 : 0.08)) continue;
+      let mx = 0; for (const i of comp) if (L[i] > mx) mx = L[i];
+      let nb = 0, bright = 0;
+      for (const i of comp) {
+        const x = i % gw, y = (i - x) / gw;
+        for (const k of [x > 0 ? i - 1 : -1, x < gw - 1 ? i + 1 : -1, y > 0 ? i - gw : -1, y < gh - 1 ? i + gw : -1]) {
+          if (k < 0 || seen[k] && drop[k]) continue; nb++; if (ok[k] && L[k] >= mx * 1.01) bright++;
+        }
+      }
+      if (nb && bright >= nb * 0.75) for (const i of comp) { fill[i] = 1; ok[i] = 0; }
+    }
+  }
   // lấp ô không tin bằng trung bình các ô tin cậy xung quanh
   let left = n - ok.reduce((x, y) => x + y, 0);
   if (left === n) { L.fill(P); left = 0; }
@@ -446,7 +510,19 @@ function paperLight(c) {
   // vẽ lệch nửa ô để tâm ô khớp đúng vị trí, mở rộng một chút để mép không bị tối
   b2.drawImage(sm, -cs * 0.5, -cs * 0.5, gw * cs + cs, gh * cs + cs);
   const data = b2.getImageData(0, 0, w, h).data;
-  return { data, tint, P };
+  // mặt nạ ở cỡ ảnh: 1 = ô tô xám (nới 1 ô; bước làm gọn bóng không tẩy trắng chúng),
+  // 2 = sát ranh giới bóng (độ sáng nền đổi đột ngột; dùng điểm trắng chặt hơn để không còn vệt xám)
+  const fillPx = new Uint8Array(w * h);
+  for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+    let f = 0, lo = 1e9, hi = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = gx + dx, yy = gy + dy; if (xx < 0 || yy < 0 || xx >= gw || yy >= gh) continue;
+      const k = yy * gw + xx; if (fill[k]) f = 1; if (M[k] < lo) lo = M[k]; if (M[k] > hi) hi = M[k];
+    }
+    const v = f ? 1 : (hi - lo > P * 0.1 ? 2 : 0); if (!v) continue;
+    for (let y = gy * cs; y < Math.min(h, (gy + 1) * cs); y++) fillPx.fill(v, y * w + gx * cs, y * w + Math.min(w, (gx + 1) * cs));
+  }
+  return { data, tint, P, fillPx };
 }
 
 /* Tìm tay, ngón tay, mép bàn lọt vào trang: vùng màu da/gỗ lớn, chạm mép trang.
@@ -549,6 +625,14 @@ function scanProcess(pg, mode, maxSide) {
   else c = scaleCanvas(c, maxSide);
   if (c === pg.base) { const k = document.createElement('canvas'); k.width = c.width; k.height = c.height; k.getContext('2d').drawImage(c, 0, 0); c = k; }
   if (!isFull(pg.quad)) c = trimEdge(c, 0.003);
+  // ảnh chụp nhỏ (trang chỉ chiếm một phần khung hình): phóng to mượt trước khi xử lý để chữ không răng cưa
+  const big = Math.max(c.width, c.height), want = maxSide ? Math.min(maxSide, 2400) * 0.8 : 0;
+  if (mode && mode !== 'color' && maxSide >= 1600 && big < want) {
+    const k = Math.min(2, want / big), u = document.createElement('canvas');
+    u.width = Math.round(c.width * k); u.height = Math.round(c.height * k);
+    const ug = u.getContext('2d'); ug.imageSmoothingEnabled = true; ug.imageSmoothingQuality = 'high'; ug.drawImage(c, 0, 0, u.width, u.height);
+    c = u;
+  }
   c = rotateCanvas(c, pg.rot);
   c = enhanceScan(c, mode || 'color');
   if (!isFull(pg.quad)) cleanBorder(c, mode || 'color');
@@ -606,7 +690,6 @@ function cleanBorder(c, mode) {
     if (y > 0 && inBand(x, y - 1)) seed(p - w);
     if (y < h - 1 && inBand(x, y + 1)) seed(p + w);
   }
-  if (!qt) return c;
   // màu tô: trắng cho các bộ lọc scan, màu giấy thật cho "Ảnh gốc"
   let fr = 255, fg = 255, fb = 255;
   if (mode === 'color') {
@@ -633,6 +716,68 @@ function cleanBorder(c, mode) {
     if (a >= 0) for (let y = 0; y <= Math.min(by, a + pad); y++) paint(y * w + x);
     let b = h; if (!colB) for (let y = h - 1; y >= h - by; y--) if (mark[y * w + x]) b = y;
     if (b < h) for (let y = Math.max(h - by - 1, b - pad); y < h; y++) paint(y * w + x);
+  }
+  // Mép các tờ giấy bên dưới (xấp giấy lệch nhau) để lại đường thẳng chạy dọc mép; vải/mặt bàn để lại chấm, vạch li ti.
+  // Gắn nhãn các mảng tối một lần: mảng nào lan sâu vào trong trang (viền bảng nối với các đường kẻ) là nội dung, giữ lại.
+  {
+    const lum = new Uint8Array(n);
+    for (let q0 = 0; q0 < n; q0++) { const i = q0 * 4; lum[q0] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; }
+    const par = new Int32Array(n).fill(-1);
+    const find = x => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const q0 = y * w + x; if (lum[q0] >= T) continue; par[q0] = q0;
+      if (x > 0 && par[q0 - 1] >= 0) { const ra = find(q0 - 1), rb = find(q0); if (ra !== rb) par[rb] = ra; }
+      if (y > 0 && par[q0 - w] >= 0) { const ra = find(q0 - w), rb = find(q0); if (ra !== rb) par[rb] = ra; }
+    }
+    // đổi gốc → số thứ tự mảng (gọn bộ nhớ: thông tin khung chỉ lưu theo mảng)
+    const cid = new Int32Array(n).fill(-1); let nc = 0;
+    for (let q0 = 0; q0 < n; q0++) if (par[q0] >= 0) { const r = find(q0); if (cid[r] < 0) cid[r] = nc++; }
+    const X0 = new Int32Array(nc).fill(w), X1 = new Int32Array(nc).fill(-1), Y0 = new Int32Array(nc).fill(h), Y1 = new Int32Array(nc).fill(-1), A = new Int32Array(nc);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const q0 = y * w + x; if (par[q0] < 0) continue; const r = cid[find(q0)];
+      A[r]++; if (x < X0[r]) X0[r] = x; if (x > X1[r]) X1[r] = x; if (y < Y0[r]) Y0[r] = y; if (y > Y1[r]) Y1[r] = y;
+    }
+    for (let q0 = 0; q0 < n; q0++) if (par[q0] >= 0) cid[q0] = cid[find(q0)];
+    for (let q0 = 0; q0 < n; q0++) par[q0] = par[q0] >= 0 ? cid[q0] : -1;
+    const lx = Math.round(w * 0.035), ly = Math.round(h * 0.035), SEG = 10;
+    // reach(r): mảng r lan vào trong trang bao xa tính từ cạnh đang xét
+    // along(r): độ dài của mảng r dọc theo cạnh (đường mép giấy là nét liền dài; chữ là nhiều mẩu ngắn)
+    const sides = [
+      [h, lx, (t, o) => t * w + o, r => X1[r], r => Y1[r] - Y0[r]],
+      [h, lx, (t, o) => t * w + (w - 1 - o), r => w - 1 - X0[r], r => Y1[r] - Y0[r]],
+      [w, ly, (t, o) => o * w + t, r => Y1[r], r => X1[r] - X0[r]],
+      [w, ly, (t, o) => (h - 1 - o) * w + t, r => h - 1 - Y0[r], r => X1[r] - X0[r]],
+    ];
+    for (const [len, depth, at, reach, along] of sides) {
+      const sl = Math.ceil(len / SEG);
+      for (let s0 = 0; s0 < len; s0 += sl) {
+        const s1 = Math.min(len, s0 + sl); let cut = -1, clean = 0, run = true;
+        for (let o = 0; o < depth; o++) {
+          let k = 0, shallow = 0, long = 0;
+          for (let t = s0; t < s1; t++) { const q0 = at(t, o); if (lum[q0] < T) { k++; const r = par[q0]; if (reach(r) < depth * 1.6) { shallow++; if (along(r) >= (s1 - s0) * 0.5) long++; } } }
+          // đường mép giấy: nét tối liền và dài, không nối vào nội dung bên trong
+          if (k > (s1 - s0) * 0.45 && long > k * 0.7) cut = o;
+          // nền vải/mặt bàn lốm đốm liền từ mép vào: tô tới khi gặp vài hàng giấy sạch
+          if (run) {
+            if (k > (s1 - s0) * 0.06 && shallow > k * 0.7) { if (o > cut) cut = o; clean = 0; }
+            else if (k < (s1 - s0) * 0.015 && ++clean >= 3) run = false;
+          }
+        }
+        if (cut >= 0) for (let t = s0; t < s1; t++) for (let o = 0; o <= Math.min(depth, cut + pad); o++) {
+          const q0 = at(t, o); if (lum[q0] < T && reach(par[q0]) >= depth * 1.6) continue; paint(q0);
+        }
+      }
+    }
+    // chấm, vạch li ti nằm gọn trong dải 1,2% sát mép (chữ in sát mép vẫn giữ)
+    const ex = Math.round(w * 0.012), ey = Math.round(h * 0.012);
+    const maxA = Math.max(12, n * 0.00003), maxD = Math.max(6, Math.min(w, h) * 0.015);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!(x < ex || x >= w - ex || y < ey || y >= h - ey)) { x = w - ex - 1; continue; }
+      const q0 = y * w + x; if (par[q0] < 0) continue; const r = par[q0];
+      if (A[r] > maxA || Math.max(X1[r] - X0[r], Y1[r] - Y0[r]) >= maxD) continue;
+      if (!(X1[r] < ex || X0[r] >= w - ex || Y1[r] < ey || Y0[r] >= h - ey)) continue;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) paint(yy * w + xx);
+    }
   }
   g.putImageData(im, 0, 0);
   return c;
